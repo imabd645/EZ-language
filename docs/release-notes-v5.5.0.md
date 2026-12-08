@@ -1,14 +1,15 @@
-# EZ v5.5.0 — Draft Release Notes
+# EZ v5.5.0 — Release Notes
 
-**Release date:** TBD
+**Release date:** 2026-12-08
+
+**Release tag:** [`v5.5.0`](https://github.com/imabd645/EZ-language/tree/v5.5.0)
 
 **Version source:** [`src/cli/Version.h`](../src/cli/Version.h)
 
-**Changes covered:** [`v5.4.0...c4fb837`](https://github.com/imabd645/EZ-language/compare/v5.4.0...c4fb837)
+**Comparison:** [`v5.4.0...v5.5.0`](https://github.com/imabd645/EZ-language/compare/v5.4.0...v5.5.0)
 
-These draft notes summarize the repository changes after v5.4.0 through
-`c4fb837`. They are not a published GitHub release, and the release date and
-final tag link should be filled in when v5.5.0 is cut.
+These notes summarize the repository changes included in the v5.5.0 release,
+from the v5.4.0 tag through the v5.5.0 release commit.
 
 ## Highlights
 
@@ -134,17 +135,10 @@ final tag link should be filled in when v5.5.0 is cut.
 - Removed the `Test/HandwrittenTests/decorator_60_persist_edge.ez` test that
   covered the deleted decorator.
 - No other user-facing language constructs or builtins were identified as
-  removed in the v5.4.0-to-current-HEAD comparison.
-
-## Follow-up before publishing
-
-- Set the final release date and replace the draft comparison target with the
-  v5.5.0 tag.
-- Confirm generated installers/packages and release assets use version 5.5.0.
-- Run the project’s release validation on the supported build platforms.
+  removed in the v5.4.0-to-v5.5.0 comparison.
 
 ## References
 
-- [Changes from v5.4.0 to the current release candidate](https://github.com/imabd645/EZ-language/compare/v5.4.0...c4fb837)
+- [Changes from v5.4.0 to v5.5.0](https://github.com/imabd645/EZ-language/compare/v5.4.0...v5.5.0)
 - [v5.4.0 release notes](release-notes-v5.4.0.md)
 - [Changelog](../CHANGELOG.md)

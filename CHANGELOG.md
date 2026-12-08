@@ -8,7 +8,7 @@ Until then, minor versions may include breaking changes.
 
 ## [Unreleased]
 
-## [5.5.0] - Draft
+## [5.5.0] - 2026-12-08
 
 See the [v5.5.0 release notes](docs/release-notes-v5.5.0.md) for the complete
 feature, fix, compatibility, security, and removal summary.

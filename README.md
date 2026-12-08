@@ -1538,21 +1538,26 @@ Goodbye!
 
 The REPL supports multi-line input — it tracks braces, parentheses, and
 brackets and keeps prompting with `...` until the input is complete. Delimiters
-inside quoted strings and comments are ignored. Use `help` for REPL commands;
-both `exit` and `quit` leave the session. Each completed input is type-checked,
-compiled, and executed while sharing global state across evaluations.
+inside quoted strings and comments are ignored. Use `:help` for REPL commands;
+`:clear` clears the terminal and `:reset` starts fresh. `:quit`, `exit`, and
+`quit` leave the session. Interactive input includes per-session history and
+completion; piped input stays prompt- and color-free.
 
 CLI summary (`ez --help`):
 
 | Command | Description |
 |---|---|
 | `ez` | Run REPL (interactive mode) |
-| `ez <file.ez> [--trace]` | Run a script file, optionally tracing bytecode execution |
-| `ez install <pkg> [version]` | Install a package from the `ezlib` registry |
-| `ez list` | List installed packages |
-| `ez init <name>` | Scaffold a new package (`main.ez` + `package.ez`) |
-| `ez bundle <file.ez> [out.exe] [--gui] [--icon app.ico]` | Create a standalone executable |
-| `ez --help` / `-h` | Show usage |
+| `ez <file.ez> [options] [-- args...]` | Run a script and pass remaining arguments to `argv` |
+| `ez -c <code> [-- args...]` | Run inline code |
+| `ez watch <file.ez>` | Re-run a script when it changes |
+| `ez test <file.ez>` | Run a script in test mode |
+| `ez <file.ez> --compile` / `--dump` | Compile bytecode or write a disassembly |
+| `ez install [pkg[@range]...]` | Install packages or dependencies from `package.ez` |
+| `ez list`, `search`, `info`, `uninstall` | Manage installed packages |
+| `ez bundle <file.ez> [out.exe] [options]` | Create a standalone executable |
+| `ez permissions <file.ez>` | List capabilities requested by a script |
+| `ez help [command]` / `ez --help` | Show general or command-specific help |
 
 ---
 
@@ -1569,7 +1574,6 @@ Because that repository is not part of this codebase, this README does **not** d
 A summary of places where this repository's source diverges from commonly-circulated descriptions of EZ:
 
 - **`-2 ** 2` is `4`, not `-4`** — unary minus binds tighter than `**` here, unlike Python and standard mathematical notation. Write `-(2 ** 2)` when you mean the negation of the power.
-- **A malformed binary literal reports a confusing error** — `0b1012` lexes as `0b101` followed by `2`, so the message is about the *next* token (e.g. "Expected ')'") rather than the bad digit. `0b2` and a bare `0b` are reported properly.
 - **String interpolation uses `` `text {expr}` ``**, not `` `text ${expr}` ``.
 - **No `db_*` (SQLite) or `pdf_*` builtins exist in C++** despite `sqlite3` being linked by CMake — any database or PDF functionality must come from an `ezlib` package.
 - **No `md5`, `sha256`, or `hmac_sha256` builtins exist in C++** — general hashing lives in the `ezlib` `crypto` package. Base64 is partly covered: `b64url_encode`/`b64url_decode` (URL-safe alphabet) and `hex_to_bytes` are builtins, but standard-alphabet `base64_encode`/`base64_decode` are not.

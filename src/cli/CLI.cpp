@@ -7,6 +7,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <unordered_set>
 #include <cstdlib>
 #include <csignal>
 #include <algorithm>
@@ -752,14 +753,17 @@ R"(
 Usage:
   ez [options] [file.ez] [args...]
   ez <command> [arguments]
+  ez help [command]
 
 Run:
   ez                          Start the interactive REPL
   ez <file.ez> [args...]      Run a script; args are available as argv
-  ez -c <code> [args...]      Run a code string
+  ez -c, -e, --eval <code>    Run a code string
   ez -w, --watch <file.ez>    Run a script and re-run it when it changes
-  ez --test <file.ez>         Run a script in test mode
+  ez test, --test <file.ez>   Run a script in test mode
   ez <file.ez> -- [args...]   Pass everything after -- to the script untouched
+  ez <file.ez> --compile      Compile to .ezc bytecode
+  ez <file.ez> --dump         Write a bytecode disassembly
 
 Build:
   ez bundle <file.ez> [out.exe] [options]
@@ -772,12 +776,13 @@ Build:
   ez permissions <file.ez>    List the capabilities a script requires
 
 Packages:
-  ez install [pkg[@range]]    Install a package, or all from package.ez
+  ez install [pkg[@range]...] Install packages, or all from package.ez
   ez uninstall <pkg>          Remove a package
   ez list                     List installed packages
   ez search <query>           Search the registry
   ez info <pkg>               Show package details
   ez init <name>              Create a new package
+  ez install --help           Show package command options
 
 Registry:
   ez register | login | logout | whoami
@@ -795,6 +800,7 @@ Options:
   -W, --no-warnings           Suppress compiler warnings
   -v, --version               Print the version
   -h, --help                  Show this help
+  --                          Stop parsing options; pass remaining args to script
 
 Sandbox:
   --safe                      Deny file, network, process and FFI access by default
@@ -806,6 +812,73 @@ Sandbox:
   -A, --allow-all             Permit everything
   --no-prompt                 Fail instead of asking for permission
 )";
+}
+
+static void showCommandHelp(const std::string& command) {
+    if (command == "install" || command == "i" || command == "add") {
+        std::cout << "Usage: ez install [--force] [pkg[@range]...]\n"
+                     "Install package(s), or packages declared in package.ez.\n"
+                     "Options: --force, -f   Replace an existing installation\n";
+    } else if (command == "bundle") {
+        std::cout << "Usage: ez bundle <entry.ez> [output.exe] [options]\n"
+                     "Options: --gui, --icon <file.ico>, --static, --dynamic,\n"
+                     "         --dll <file>, --dll-path <dir>\n";
+    } else if (command == "permissions" || command == "perm") {
+        std::cout << "Usage: ez permissions <script.ez>\n"
+                     "List filesystem, network, process, and FFI capabilities used by a script.\n";
+    } else if (command == "uninstall" || command == "remove" || command == "rm") {
+        std::cout << "Usage: ez uninstall <package>\n"
+                     "Remove an installed package.\n";
+    } else if (command == "search") {
+        std::cout << "Usage: ez search <query>\n"
+                     "Search the package registry.\n";
+    } else if (command == "info" || command == "show") {
+        std::cout << "Usage: ez info <package>\n"
+                     "Show package details.\n";
+    } else if (command == "test" || command == "--test") {
+        std::cout << "Usage: ez test <script.ez> [options] [args...]\n"
+                     "Run a script in test mode. Options include --trace, --debug,\n"
+                     "--watch, --no-typecheck, and --no-contracts.\n";
+    } else if (command == "init") {
+        std::cout << "Usage: ez init <name>\n"
+                     "Create a package skeleton in the current directory.\n";
+    } else {
+        showHelp();
+    }
+}
+
+static size_t editDistance(const std::string& a, const std::string& b) {
+    std::vector<size_t> row(b.size() + 1);
+    for (size_t j = 0; j <= b.size(); ++j) row[j] = j;
+    for (size_t i = 1; i <= a.size(); ++i) {
+        size_t diagonal = row[0];
+        row[0] = i;
+        for (size_t j = 1; j <= b.size(); ++j) {
+            size_t above = row[j];
+            row[j] = std::min({row[j] + 1, row[j - 1] + 1,
+                               diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)});
+            diagonal = above;
+        }
+    }
+    return row[b.size()];
+}
+
+static std::string closestCommand(const std::string& unknown) {
+    static const std::vector<std::string> commands = {
+        "bundle", "config", "help", "info", "init", "install", "list",
+        "login", "logout", "permissions", "publish", "register", "search",
+        "test", "uninstall", "unyank", "version", "whoami", "yank"
+    };
+    std::string closest;
+    size_t best = 3;
+    for (const auto& candidate : commands) {
+        size_t distance = editDistance(unknown, candidate);
+        if (distance < best) {
+            best = distance;
+            closest = candidate;
+        }
+    }
+    return closest;
 }
 
 // Defined in runtime/Runtime.cpp. String interning is opt-in per thread and only
@@ -946,7 +1019,27 @@ int cli_main(int argc, char* argv[]) {
             return 0;
         }
 
-        std::string cmd = argv[argStart];
+        const int commandIndex = argStart;
+        const int firstCommandArg = commandIndex + 1;
+        std::string cmd = argv[commandIndex];
+
+        if (cmd == "help") {
+            if (firstCommandArg < argc) showCommandHelp(argv[firstCommandArg]);
+            else showHelp();
+            return 0;
+        }
+
+        static const std::unordered_set<std::string> helpableCommands = {
+            "install", "i", "add", "uninstall", "remove", "rm", "search",
+            "info", "show", "bundle", "permissions", "perm", "test",
+            "--test", "init"
+        };
+        if (helpableCommands.count(cmd) && firstCommandArg < argc &&
+            (std::string(argv[firstCommandArg]) == "--help" ||
+             std::string(argv[firstCommandArg]) == "-h")) {
+            showCommandHelp(cmd);
+            return 0;
+        }
 
         // Answered from the binary alone, so it is checked before anything
         // that touches the filesystem. Without this the argument falls through
@@ -961,7 +1054,7 @@ int cli_main(int argc, char* argv[]) {
             if (argStart + 1 >= argc) {
                 std::cerr << "Argument expected for the -c option" << std::endl;
                 std::cerr << "Usage: ez -c <code> [args...]" << std::endl;
-                return 1;
+                return 2;
             }
             std::string code = argv[argStart + 1];
             g_scriptName = "-c";
@@ -998,14 +1091,14 @@ int cli_main(int argc, char* argv[]) {
         }
 
         if (cmd == "--watch" || cmd == "-w" || cmd == "watch") {
-            if (argStart + 1 >= argc) {
+            if (firstCommandArg >= argc) {
                 std::cerr << "Argument expected for watch mode" << std::endl;
                 std::cerr << "Usage: ez --watch <file.ez> [args...]" << std::endl;
-                return 1;
+                return 2;
             }
-            std::string targetScript = argv[argStart + 1];
+            std::string targetScript = argv[firstCommandArg];
             std::vector<std::string> extraArgs;
-            for (int i = argStart + 2; i < argc; i++) {
+            for (int i = firstCommandArg + 1; i < argc; i++) {
                 extraArgs.push_back(argv[i]);
             }
             runWatch(targetScript, extraArgs);
@@ -1017,9 +1110,14 @@ int cli_main(int argc, char* argv[]) {
             // Packages install into the shared library root, so --force is what
             // permits replacing a directory ez did not put there.
             std::vector<std::string> names;
-            for (int i = 2; i < argc; i++) {
+            for (int i = firstCommandArg; i < argc; i++) {
                 std::string arg = argv[i];
                 if (arg == "--force" || arg == "-f") pm.setForce(true);
+                else if (!arg.empty() && arg[0] == '-') {
+                    std::cerr << "Unknown install option: " << arg << "\n"
+                              << "Run 'ez help install' for valid options.\n";
+                    return 2;
+                }
                 else names.push_back(arg);
             }
             // `ez install` with no package installs what package.ez declares;
@@ -1032,49 +1130,49 @@ int cli_main(int argc, char* argv[]) {
             return allOk ? 0 : 1;
         }
         else if (cmd == "uninstall" || cmd == "remove" || cmd == "rm") {
-            if (argc < 3) {
-                std::cout << "Usage: ez uninstall <package>" << std::endl;
-                return 1;
+            if (firstCommandArg >= argc) {
+                std::cerr << "Usage: ez uninstall <package>" << std::endl;
+                return 2;
             }
             PackageManager pm;
-            return pm.uninstall(argv[2]) ? 0 : 1;
+            return pm.uninstall(argv[firstCommandArg]) ? 0 : 1;
         }
         else if (cmd == "search") {
-            if (argc < 3) {
-                std::cout << "Usage: ez search <query>" << std::endl;
-                return 1;
+            if (firstCommandArg >= argc) {
+                std::cerr << "Usage: ez search <query>" << std::endl;
+                return 2;
             }
-            std::string query = argv[2];
-            for (int i = 3; i < argc; i++) query += " " + std::string(argv[i]);
+            std::string query = argv[firstCommandArg];
+            for (int i = firstCommandArg + 1; i < argc; i++) query += " " + std::string(argv[i]);
             PackageManager pm;
             return pm.search(query) ? 0 : 1;
         }
         else if (cmd == "info" || cmd == "show") {
-            if (argc < 3) {
-                std::cout << "Usage: ez info <package>" << std::endl;
-                return 1;
+            if (firstCommandArg >= argc) {
+                std::cerr << "Usage: ez info <package>" << std::endl;
+                return 2;
             }
             PackageManager pm;
-            return pm.info(argv[2]) ? 0 : 1;
+            return pm.info(argv[firstCommandArg]) ? 0 : 1;
         }
         else if (cmd == "publish") {
             PackageManager pm(".");
             return pm.publish() ? 0 : 1;
         }
         else if (cmd == "yank" || cmd == "unyank") {
-            if (argc < 3) {
-                std::cout << "Usage: ez " << cmd << " <package>@<version>" << std::endl;
-                return 1;
+            if (firstCommandArg >= argc) {
+                std::cerr << "Usage: ez " << cmd << " <package>@<version>" << std::endl;
+                return 2;
             }
             PackageManager pm;
-            return pm.yank(argv[2], cmd == "yank") ? 0 : 1;
+            return pm.yank(argv[firstCommandArg], cmd == "yank") ? 0 : 1;
         }
         else if (cmd == "login") {
             PackageManager pm;
             std::string user, pass;
-            if (argc >= 4) {
-                user = argv[2];
-                pass = argv[3];
+            if (argc >= firstCommandArg + 2) {
+                user = argv[firstCommandArg];
+                pass = argv[firstCommandArg + 1];
             } else {
                 std::cout << "Username: " << std::flush;
                 std::getline(std::cin, user);
@@ -1100,29 +1198,28 @@ int cli_main(int argc, char* argv[]) {
             return pm.whoami() ? 0 : 1;
         }
         else if (cmd == "config") {
-            if (argc >= 4 && std::string(argv[2]) == "registry") {
-                if (!ezreg::setRegistryUrl(argv[3])) {
+            if (argc >= firstCommandArg + 2 && std::string(argv[firstCommandArg]) == "registry") {
+                if (!ezreg::setRegistryUrl(argv[firstCommandArg + 1])) {
                     std::cerr << "Could not write " << ezreg::configPath() << std::endl;
                     return 1;
                 }
                 std::cout << "Registry set to " << ezreg::registryUrl() << std::endl;
                 return 0;
             }
-            if (argc >= 3 && std::string(argv[2]) == "registry") {
+            if (argc > firstCommandArg && std::string(argv[firstCommandArg]) == "registry") {
                 std::cout << ezreg::registryUrl() << std::endl;
                 return 0;
             }
-            std::cout << "Usage: ez config registry [url]" << std::endl;
-            return 1;
+            std::cerr << "Usage: ez config registry [url]" << std::endl;
+            return 2;
         }
         else if (cmd == "init") {
-            if (argc < 3) {
-                std::cout << "Usage: ez init <name>" << std::endl;
-                return 1;
+            if (firstCommandArg >= argc) {
+                std::cerr << "Usage: ez init <name>" << std::endl;
+                return 2;
             }
             PackageManager pm(".");
-            pm.initPackage(argv[2]);
-            return 0;
+            return pm.initPackage(argv[firstCommandArg]) ? 0 : 1;
         }
         else if (cmd == "list" || cmd == "ls") {
             PackageManager pm;
@@ -1130,18 +1227,19 @@ int cli_main(int argc, char* argv[]) {
             return 0;
         }
         else if (cmd == "bundle") {
-            if (argc < 3) {
-                std::cout << "Usage: ez bundle <entry_script.ez> [output.exe] [--gui] [--icon app.ico] [--static|--dynamic] [--dll file]... [--dll-path dir]..." << std::endl;
-                return 1;
+            if (firstCommandArg >= argc) {
+                std::cerr << "Usage: ez bundle <entry_script.ez> [output.exe] [options]" << std::endl;
+                std::cerr << "Run 'ez help bundle' for options." << std::endl;
+                return 2;
             }
-            std::string entryScript = argv[2];
+            std::string entryScript = argv[firstCommandArg];
             std::string outputExe;
             bool isGui = false;
             std::string iconPath = "";
             BundleDllOptions dllOpts;
             bool sawStatic = false, sawDynamic = false;
             
-            for (int i = 3; i < argc; i++) {
+            for (int i = firstCommandArg + 1; i < argc; i++) {
                 std::string arg = argv[i];
                 if (arg == "--gui") {
                     isGui = true;
@@ -1160,9 +1258,13 @@ int cli_main(int argc, char* argv[]) {
                     dllOpts.searchDirs.push_back(arg.substr(11));
                 } else if (arg == "--dll" || arg == "--dll-path" || arg == "--icon") {
                     std::cerr << "Argument expected for " << arg << std::endl;
-                    return 1;
+                    return 2;
                 } else if (outputExe.empty()) {
                     outputExe = arg;
+                } else {
+                    std::cerr << "Unknown bundle option or extra argument: " << arg << std::endl;
+                    std::cerr << "Run 'ez bundle --help' for usage." << std::endl;
+                    return 1;
                 }
             }
             
@@ -1180,11 +1282,11 @@ int cli_main(int argc, char* argv[]) {
             return bundleFile(entryScript, outputExe, isGui, iconPath, dllOpts) ? 0 : 1;
         }
         else if (cmd == "permissions" || cmd == "perm") {
-            if (argc < 3) {
-                std::cout << "Usage: ez permissions <script.ez>" << std::endl;
-                return 1;
+            if (firstCommandArg >= argc) {
+                std::cerr << "Usage: ez permissions <script.ez>" << std::endl;
+                return 2;
             }
-            std::string targetScript = argv[2];
+            std::string targetScript = argv[firstCommandArg];
             if (!fs::exists(targetScript)) {
                 std::cerr << "Error: File '" << targetScript << "' not found." << std::endl;
                 return 1;
@@ -1198,17 +1300,17 @@ int cli_main(int argc, char* argv[]) {
             return 0;
         }
         else if (cmd == "test" || cmd == "--test") {
-            if (argc < 3) {
-                std::cout << "Usage: ez --test <script.ez>" << std::endl;
-                return 1;
+            if (firstCommandArg >= argc) {
+                std::cerr << "Usage: ez test <script.ez> [options] [args...]" << std::endl;
+                return 2;
             }
             g_isTestMode = true;
-            std::string scriptPath = argv[2];
+            std::string scriptPath = argv[firstCommandArg];
             g_scriptName = scriptPath;
             bool traceExecution = false;
             bool isWatchMode = false;
             
-            for (int i = 3; i < argc; i++) {
+            for (int i = firstCommandArg + 1; i < argc; i++) {
                 std::string arg = argv[i];
                 if (arg == "--trace") traceExecution = true;
                 else if (arg == "--debug") g_debugMode = true;
@@ -1233,6 +1335,20 @@ int cli_main(int argc, char* argv[]) {
             return 0;
         }
         else {
+            if (!cmd.empty() && cmd[0] == '-') {
+                std::cerr << "Unknown option: " << cmd << "\n"
+                          << "Run 'ez --help' to see valid options.\n";
+                return 2;
+            }
+            if (cmd.find_first_of("/\\.") == std::string::npos && !fs::exists(cmd)) {
+                std::string suggestion = closestCommand(cmd);
+                if (!suggestion.empty()) {
+                    std::cerr << "Unknown command or script '" << cmd << "'. Did you mean '"
+                              << suggestion << "'?\n"
+                              << "Use 'ez help " << suggestion << "' for command help.\n";
+                    return 2;
+                }
+            }
             bool traceExecution = leadingTrace;
             bool compileToEzc = false;
             bool dumpToEzasm = false;

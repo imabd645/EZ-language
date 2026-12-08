@@ -165,20 +165,27 @@ The REPL is multi-line aware — it tracks braces, parentheses, and brackets and
 keeps prompting with `...` until the input is complete, then compiles and runs
 the accumulated input, sharing global state across evaluations within the same
 session. Delimiters inside quoted strings and comments do not affect
-continuation detection. Use `help` for interactive commands; both `exit` and
-`quit` leave the REPL.
+continuation detection. Use `:help` for REPL commands; `:clear` clears the
+terminal and `:reset` starts a fresh interpreter state. `:quit`, `exit`, and
+`quit` leave the REPL. The interactive prompt supports per-session history and
+completion.
 
 ### CLI reference
 
 | Command | Description |
 |---|---|
 | `ez` | Run REPL (interactive mode) |
-| `ez <file.ez> [--trace]` | Run a script file, optionally tracing bytecode execution |
-| `ez install <pkg> [version]` | Install a package from the `ezlib` registry into `C:/ezlib/` |
+| `ez <file.ez> [options] [-- args...]` | Run a script and forward arguments |
+| `ez -c <code>` | Run inline code |
+| `ez watch <file.ez>` | Re-run a script when it changes |
+| `ez test <file.ez>` | Run a script in test mode |
+| `ez <file.ez> --compile` / `--dump` | Compile bytecode or write a disassembly |
+| `ez install [pkg[@range]...]` | Install packages or dependencies from `package.ez` |
 | `ez list` | List installed packages |
 | `ez init <name>` | Scaffold a new package (`main.ez` + `package.ez`) |
-| `ez bundle <file.ez> [out.exe] [--gui] [--icon app.ico]` | Create a standalone executable |
-| `ez --help` / `-h` | Show usage |
+| `ez bundle <file.ez> [out.exe] [options]` | Create a standalone executable |
+| `ez permissions <file.ez>` | List capabilities requested by a script |
+| `ez help [command]` / `ez --help` | Show general or command-specific help |
 
 ### Bundling a standalone executable
 

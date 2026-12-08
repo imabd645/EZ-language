@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.10)
 project(EZLanguage CXX)
+include(CTest)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
@@ -222,6 +223,25 @@ add_custom_command(TARGET ez POST_BUILD
     COMMENT "Copying standard library (lib/) directory next to ez binary"
 )
 
+if(BUILD_TESTING)
+    function(add_cli_smoke_test name mode)
+        add_test(NAME ${name}
+            COMMAND "${CMAKE_COMMAND}"
+                "-DEZ_EXECUTABLE=$<TARGET_FILE:ez>"
+                "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+                "-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+                "-DMODE=${mode}"
+                -P "${CMAKE_SOURCE_DIR}/Test/cli_smoke.cmake")
+    endfunction()
+
+    add_cli_smoke_test(cli_help help)
+    add_cli_smoke_test(cli_command_help command_help)
+    add_cli_smoke_test(cli_global_options_before_command shifted_arguments)
+    add_cli_smoke_test(cli_test_command_global_options shifted_test)
+    add_cli_smoke_test(cli_unknown_option unknown_option)
+    add_cli_smoke_test(cli_command_suggestion command_suggestion)
+    add_cli_smoke_test(cli_piped_repl_commands repl)
+endif()
 
 
 

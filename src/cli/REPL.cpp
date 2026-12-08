@@ -459,7 +459,7 @@ void runRepl(bool traceExecution) {
         if (!continuing && (line == ":help" || line == "help")) {
             std::cout << "EZ REPL commands:\n"
                          "  :help   Show this help\n"
-                         "  :doc    Show embedded documentation (:doc <builtin> or :doc --list)\n"
+                         "  :doc    Show docs (:doc <builtin>, :doc file.ez:task, or :doc --list)\n"
                          "  :clear  Clear the terminal screen\n"
                          "  :reset  Reset variables and runtime state\n"
                          "  :quit   Exit the REPL (also: exit, quit, Ctrl+D)\n"
@@ -468,19 +468,25 @@ void runRepl(bool traceExecution) {
         }
         if (!continuing && line.rfind(":doc", 0) == 0 &&
             (line.size() == 4 || std::isspace(static_cast<unsigned char>(line[4])))) {
-            std::istringstream docCommand(line.substr(4));
-            std::string target;
-            std::string extra;
-            docCommand >> target;
-            docCommand >> extra;
+            std::string target = line.substr(4);
+            while (!target.empty() && std::isspace(static_cast<unsigned char>(target.front()))) {
+                target.erase(target.begin());
+            }
+            while (!target.empty() && std::isspace(static_cast<unsigned char>(target.back()))) {
+                target.pop_back();
+            }
+            if (target.size() >= 2 &&
+                ((target.front() == '"' && target.back() == '"') ||
+                 (target.front() == '\'' && target.back() == '\''))) {
+                target = target.substr(1, target.size() - 2);
+            }
             if (target.empty()) {
-                std::cout << "Usage: :doc <builtin> | :doc --list\n";
-            } else if (!extra.empty()) {
-                std::cout << "Usage: :doc <builtin> | :doc --list\n";
+                std::cout << "Usage: :doc <builtin> | :doc <file.ez>:<task> | :doc --list\n";
             } else if (target == "--list" || target == "-l") {
                 showBuiltinDocList();
-            } else if (!showBuiltinDoc(target)) {
-                std::cout << "Use :doc --list to see documented entries.\n";
+            } else {
+                std::string error;
+                if (!showDocTarget(target, error)) std::cout << error << '\n';
             }
             continue;
         }

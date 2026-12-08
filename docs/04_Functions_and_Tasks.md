@@ -162,3 +162,28 @@ test "Math operations" {
       give list
   }
   ```
+
+## 8. Documenting User Tasks
+
+Put consecutive `///` comment lines immediately before a task declaration to
+document it. These are ordinary EZ comments; they do not change parsing or
+runtime behavior.
+
+```ez
+/// Build a greeting for a person.
+/// @param name The person's display name.
+/// @return A greeting string.
+task greet(name) {
+    give "Hello " + name
+}
+```
+
+Ask the interpreter to show the comments and declaration:
+
+```console
+ez doc src/greetings.ez:greet
+```
+
+Quote the target when the path contains spaces. The REPL also accepts
+`:doc src/greetings.ez:greet`. Builtin documentation remains available through
+`ez doc <builtin>`, `ez doc --list`, and `ez help <builtin>`.

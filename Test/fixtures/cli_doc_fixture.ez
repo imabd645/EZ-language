@@ -1,0 +1,10 @@
+/// Greets the supplied name.
+/// @param name The name to greet.
+/// @return A friendly greeting.
+export task greet(name) {
+    give "Hello " + name
+}
+
+task undocumented() {
+    give nil
+}

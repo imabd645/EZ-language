@@ -143,6 +143,8 @@ ez --trace hello.ez   # run with bytecode execution tracing
 ez               # start the REPL
 ez doc os_alloc  # show builtin documentation
 ez doc --list    # list documented builtins and APIs
+ez doctor        # check the interpreter and adjacent standard library
+ez explain "Cannot index nil"
 ```
 
 ---
@@ -1561,11 +1563,15 @@ CLI summary (`ez --help`):
 | `ez permissions <file.ez>` | List capabilities requested by a script |
 | `ez help [command]` / `ez --help` | Show general or command-specific help |
 | `ez doc <builtin>` / `ez doc --list` | Read embedded builtin documentation |
+| `ez doc <file.ez>:<task>` | Read `///` documentation attached to a user task |
+| `ez doctor` | Check executable, embedded docs, and adjacent `lib/` |
+| `ez explain <error>` / `ez explain --list` | Explain known errors with fixes and examples |
 
 The builtin catalog from [`BUILTINS.md`](BUILTINS.md) is embedded during the
 CMake build, so `ez doc` works without a separate documentation file. In the
-REPL, use `:doc <builtin>` or `:doc --list`. `ez help <builtin>` also opens a
-builtin's documentation; `ez help builtins` lists all documented entries.
+REPL, use `:doc <builtin>`, `:doc <file.ez>:<task>`, or `:doc --list`.
+`ez help <builtin>` also opens builtin docs; `ez help builtins` lists all
+documented builtin entries.
 
 ---
 

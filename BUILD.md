@@ -63,6 +63,9 @@ build\lib\
 
 The CMake configure step embeds `BUILTINS.md` into the executable for `ez doc`;
 changing the catalog triggers CMake to regenerate the embedded data.
+Source-task `///` comments are read from the requested `.ez` file at lookup
+time, while `ez doctor` checks the executable directory, embedded catalog, and
+adjacent `lib/` deployment without network access or file modifications.
 
 `build.bat` is retained as a compatibility entry point; it no longer
 duplicates a separate g++ source list.

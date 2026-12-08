@@ -779,7 +779,11 @@ Build:
 
 Documentation:
   ez doc <builtin>            Show embedded documentation for a builtin
+  ez doc <file.ez>:<task>     Show docs attached to a task with /// comments
   ez doc --list               List documented builtins and API entries
+  ez doctor                   Check interpreter and standard-library setup
+  ez explain <error>          Explain a known compiler or runtime error
+  ez explain --list           List supported error explanations
 
 Packages:
   ez install [pkg[@range]...] Install packages, or all from package.ez
@@ -822,8 +826,8 @@ Sandbox:
 
 static void showCommandHelp(const std::string& command) {
     if (command == "doc") {
-        std::cout << "Usage: ez doc <builtin> | ez doc --list\n"
-                     "Show embedded builtin documentation, or list documented entries.\n";
+        std::cout << "Usage: ez doc <builtin> | ez doc <file.ez>:<task> | ez doc --list\n"
+                     "Show embedded builtin docs or /// comments attached to a task.\n";
     } else if (command == "builtins" || command == "builtin") {
         std::cout << "Usage: ez help builtins\n"
                      "List builtin documentation entries. Use 'ez doc <name>' to read one.\n";
@@ -883,7 +887,15 @@ static void showCommandHelp(const std::string& command) {
         std::cout << "Usage: ez whoami\nShow the authenticated registry user.\n";
     } else if (command == "config") {
         std::cout << "Usage: ez config registry [url]\nShow or set the package registry URL.\n";
-    } else if (!showBuiltinDoc(command)) {
+    } else if (command == "doctor") {
+        std::cout << "Usage: ez doctor\n"
+                     "Check executable, embedded docs, and adjacent lib/ directory.\n";
+    } else if (command == "explain") {
+        std::cout << "Usage: ez explain <error message> | ez explain --list\n"
+                     "Show a plain-language explanation for a recognized error.\n";
+    } else {
+        std::string error;
+        if (showDocTarget(command, error)) return;
         showHelp();
     }
 }
@@ -942,20 +954,285 @@ void showBuiltinDocList() {
     }
 }
 
-bool showBuiltinDoc(const std::string& name) {
-    std::string normalizedName = name;
-    std::transform(normalizedName.begin(), normalizedName.end(), normalizedName.begin(),
+static std::string lowercaseAscii(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(),
                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return value;
+}
+
+bool showBuiltinDoc(const std::string& name) {
+    const std::string normalizedName = lowercaseAscii(name);
     for (const auto& section : builtinDocSections()) {
-        std::string normalizedSection = section.name;
-        std::transform(normalizedSection.begin(), normalizedSection.end(), normalizedSection.begin(),
-                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        const std::string normalizedSection = lowercaseAscii(section.name);
         if (normalizedSection == normalizedName) {
             std::cout << section.text;
             return true;
         }
     }
     return false;
+}
+
+static bool splitSourceDocTarget(const std::string& target, std::string& path, std::string& taskName) {
+    const std::string lowered = lowercaseAscii(target);
+    const size_t marker = lowered.rfind(".ez:");
+    if (marker == std::string::npos) return false;
+    path = target.substr(0, marker + 3);
+    taskName = target.substr(marker + 4);
+    return true;
+}
+
+static std::string taskNameFromDeclaration(const std::string& sourceLine) {
+    const std::string line = trimDocHeading(sourceLine);
+    const size_t taskPos = line.find("task");
+    if (taskPos == std::string::npos ||
+        (taskPos > 0 && (std::isalnum(static_cast<unsigned char>(line[taskPos - 1])) ||
+                         line[taskPos - 1] == '_')) ||
+        taskPos + 4 >= line.size() ||
+        !std::isspace(static_cast<unsigned char>(line[taskPos + 4]))) {
+        return {};
+    }
+
+    std::istringstream prefix(line.substr(0, taskPos));
+    std::string modifier;
+    while (prefix >> modifier) {
+        if (modifier != "static" && modifier != "shown" &&
+            modifier != "hidden" && modifier != "async" &&
+            modifier != "export") {
+            return {};
+        }
+    }
+
+    size_t nameStart = taskPos + 4;
+    while (nameStart < line.size() &&
+           std::isspace(static_cast<unsigned char>(line[nameStart]))) {
+        ++nameStart;
+    }
+    if (nameStart >= line.size() ||
+        !(std::isalpha(static_cast<unsigned char>(line[nameStart])) ||
+          line[nameStart] == '_')) {
+        return {};
+    }
+    size_t nameEnd = nameStart + 1;
+    while (nameEnd < line.size() &&
+           (std::isalnum(static_cast<unsigned char>(line[nameEnd])) ||
+            line[nameEnd] == '_')) {
+        ++nameEnd;
+    }
+    return line.substr(nameStart, nameEnd - nameStart);
+}
+
+static bool showSourceDoc(const std::string& path, const std::string& taskName,
+                          std::string& error) {
+    if (taskName.empty()) {
+        error = "Expected a task name after '.ez:' (example: ez doc app.ez:greet).";
+        return false;
+    }
+
+    std::ifstream source(path);
+    if (!source) {
+        error = "Could not read source file '" + path + "'.";
+        return false;
+    }
+
+    std::vector<std::string> commentLines;
+    std::string line;
+    int lineNumber = 0;
+    int commentStartLine = 0;
+    while (std::getline(source, line)) {
+        ++lineNumber;
+        const std::string trimmed = trimDocHeading(line);
+        if (trimmed.rfind("///", 0) == 0) {
+            if (commentLines.empty()) commentStartLine = lineNumber;
+            commentLines.push_back(trimDocHeading(trimmed.substr(3)));
+            continue;
+        }
+        if (commentLines.empty()) continue;
+        if (trimmed.empty() || trimmed[0] == '@') continue;
+
+        const std::string declaredName = taskNameFromDeclaration(line);
+        if (declaredName == taskName) {
+            std::cout << "Documentation for task `" << taskName << "`\n\n";
+            for (const auto& comment : commentLines) std::cout << comment << '\n';
+            std::cout << "\nDeclaration: `" << trimmed << "`\n"
+                      << "Source: " << path << ":" << lineNumber
+                      << " (docs begin at line " << commentStartLine << ")\n";
+            return true;
+        }
+        commentLines.clear();
+    }
+
+    error = "No `///` documentation was found immediately before task '" +
+            taskName + "' in '" + path + "'.";
+    return false;
+}
+
+bool showDocTarget(const std::string& target, std::string& error) {
+    std::string path;
+    std::string taskName;
+    if (splitSourceDocTarget(target, path, taskName)) {
+        return showSourceDoc(path, taskName, error);
+    }
+    if (showBuiltinDoc(target)) return true;
+    error = "No builtin documentation found for '" + target +
+            "'. Run 'ez doc --list' to see documented entries.";
+    return false;
+}
+
+struct ErrorExplanation {
+    std::vector<std::string> matches;
+    std::string title;
+    std::string detail;
+    std::string fix;
+    std::string example;
+};
+
+static const std::vector<ErrorExplanation>& errorExplanations() {
+    static const std::vector<ErrorExplanation> explanations = {
+        {{"ffi memory access violation", "ffi out-of-bounds access"},
+         "FFI memory access",
+         "A native pointer was invalid, the memory was no longer live, or the access crossed a tracked allocation boundary.",
+         "Check the native function signature, pointer lifetime, allocation size, and byte offset. FFI calls are unsafe; only pass trusted pointers.",
+         "ptr = os_alloc(16)\nos_write_uint32(ptr, 0, 42)\nos_free(ptr)"},
+        {{"safe mode", "permission denied", "permission required"},
+         "Permission denied",
+         "An operation was denied by the current environment. In EZ this may be due to safe mode; the operating system can also deny file or network access.",
+         "Check the safe-mode capabilities and the operating-system permissions for the requested resource.",
+         "ez --safe --allow-read=./data app.ez"},
+        {{"cannot index nil", "indexing nil", "cannot index a nil"},
+         "Indexing nil",
+         "The value before `[...]` is nil, so it has no elements or keys to read.",
+         "Check where the value is assigned and handle the nil case before indexing it.",
+         "when user != nil {\n  out user[\"name\"]\n}"},
+        {{"is nil, so it cannot be called", "cannot call nil", "cannot call a nil"},
+         "Calling nil",
+         "The expression being called currently evaluates to nil. Common causes are a misspelled name, a missing import, or a function that was never assigned.",
+         "Check the function name and imports, and confirm the value is callable before invoking it.",
+         "when handler != nil {\n  handler()\n}"},
+        {{"undefined variable", "used before it is defined", "not declared"},
+         "Undefined or out-of-scope name",
+         "The name is unavailable at this point in the program, often because of a typo, declaration order, or scope boundary.",
+         "Check spelling and scope, and define or import the value before using it.",
+         "task greet() {\n  name = \"EZ\"\n  give \"Hello \" + name\n}"},
+        {{"out of bounds", "index out of range", "index out of bounds"},
+         "Index out of bounds",
+         "The requested index is outside the available elements.",
+         "For an array of length `n`, valid indexes are from `0` through `n - 1`; check the length before indexing.",
+         "when i >= 0 and i < len(items) {\n  out items[i]\n}"},
+        {{"typeerror", "type error", "expects ", "must be a number", "cannot assign"},
+         "Type mismatch",
+         "An operation or function received a value of a different type than it supports.",
+         "Check the reported argument or value, then convert it explicitly or pass the expected type.",
+         "out str(42)"},
+        {{"module not found", "could not find module", "could not resolve",
+          "failed to resolve module"},
+         "Module not found",
+         "The import path could not be resolved to a module file.",
+         "Check the path spelling and extension, and verify that the module is in the script directory, `lib/`, or the configured EZ library location.",
+         "use \"./helpers.ez\""},
+        {{"unexpected token", "expected expression", "parse error", "expected '}'"},
+         "Syntax error",
+         "The parser found a token that does not fit the language grammar at that location.",
+         "Check the line and nearby lines for missing delimiters, an incomplete expression, or a misplaced keyword.",
+         "task greet(name) {\n  give \"Hello \" + name\n}"},
+        {{"recursionerror", "maximum call depth", "stack overflow"},
+         "Maximum call depth",
+         "Tasks called each other too many times, usually because recursion did not reach a stopping condition.",
+         "Add or correct a base case and verify that each recursive call moves toward it.",
+         "task countDown(n) {\n  when n <= 0 { give 0 }\n  give countDown(n - 1)\n}"}
+    };
+    return explanations;
+}
+
+static void showExplanationList() {
+    std::cout << "Recognized error categories:\n";
+    for (const auto& explanation : errorExplanations()) {
+        std::cout << "  " << explanation.title << '\n';
+    }
+}
+
+static bool showExplanation(const std::string& query) {
+    const std::string normalizedQuery = lowercaseAscii(query);
+    for (const auto& explanation : errorExplanations()) {
+        for (const auto& marker : explanation.matches) {
+            if (normalizedQuery.find(marker) == std::string::npos) continue;
+            std::cout << "## " << explanation.title << "\n\n"
+                      << explanation.detail << "\n\n"
+                      << "What to try: " << explanation.fix << "\n\n"
+                      << "Example:\n```ez\n" << explanation.example << "\n```\n";
+            return true;
+        }
+    }
+    return false;
+}
+
+static int runDoctor() {
+    std::cout << "EZ doctor — " << EZ_VERSION_STRING << "\n";
+    size_t errors = 0;
+    size_t warnings = 0;
+
+    const fs::path executableDir(ezExeDir());
+    std::error_code ec;
+    if (fs::is_directory(executableDir, ec) && !ec) {
+        std::cout << "[OK] Executable directory: " << executableDir.string() << '\n';
+    } else {
+        std::cout << "[ERROR] Executable directory is unavailable: "
+                  << executableDir.string();
+        if (ec) std::cout << " (" << ec.message() << ")";
+        std::cout << '\n';
+        ++errors;
+    }
+
+    const size_t documentedEntries = builtinDocSections().size();
+    if (documentedEntries > 0) {
+        std::cout << "[OK] Embedded builtin/API docs: "
+                  << documentedEntries << " entries\n";
+    } else {
+        std::cout << "[ERROR] Embedded builtin/API documentation is empty\n";
+        ++errors;
+    }
+
+    const fs::path libraryDir(ezLibBase());
+    ec.clear();
+    if (fs::is_directory(libraryDir, ec) && !ec) {
+        size_t moduleDirectories = 0;
+        std::error_code iterationError;
+        for (fs::directory_iterator it(libraryDir, iterationError), end;
+             !iterationError && it != end; it.increment(iterationError)) {
+            std::error_code entryError;
+            const bool isDirectory = it->is_directory(entryError);
+            if (entryError) {
+                iterationError = entryError;
+                break;
+            }
+            if (isDirectory) ++moduleDirectories;
+        }
+        if (iterationError) {
+            std::cout << "[WARN] Standard-library directory exists, but its contents could not be fully checked: "
+                      << iterationError.message() << '\n';
+            ++warnings;
+        } else {
+            std::cout << "[OK] Standard-library directory: " << libraryDir.string()
+                      << " (" << moduleDirectories << " module directories)\n";
+        }
+    } else {
+        if (ec) {
+            std::cout << "[WARN] Could not inspect standard-library directory: "
+                      << libraryDir.string() << " (" << ec.message() << ")\n";
+        } else {
+            std::cout << "[WARN] Standard-library directory not found: "
+                      << libraryDir.string() << " (some `use` imports may fail)\n";
+        }
+        ++warnings;
+    }
+
+    std::cout << "[INFO] Package install location: " << ezLibBaseNoSlash() << '\n';
+    if (errors == 0) {
+        std::cout << (warnings == 0 ? "No problems detected.\n"
+                                    : "Core interpreter checks passed with warnings.\n");
+        return 0;
+    }
+    std::cout << errors << " required check(s) failed.\n";
+    return 1;
 }
 
 static size_t editDistance(const std::string& a, const std::string& b) {
@@ -976,7 +1253,7 @@ static size_t editDistance(const std::string& a, const std::string& b) {
 
 static std::string closestCommand(const std::string& unknown) {
     static const std::vector<std::string> commands = {
-        "bundle", "config", "doc", "help", "info", "init", "install", "list",
+        "bundle", "config", "doc", "doctor", "explain", "help", "info", "init", "install", "list",
         "login", "logout", "permissions", "publish", "register", "search",
         "test", "uninstall", "unyank", "version", "whoami", "yank"
     };
@@ -1142,13 +1419,13 @@ int cli_main(int argc, char* argv[]) {
 
         if (cmd == "doc") {
             if (firstCommandArg >= argc) {
-                std::cerr << "Usage: ez doc <builtin> | ez doc --list\n";
+                std::cerr << "Usage: ez doc <builtin> | ez doc <file.ez>:<task> | ez doc --list\n";
                 return 2;
             }
             const std::string docTarget = argv[firstCommandArg];
             if (firstCommandArg + 1 < argc) {
                 std::cerr << "Unexpected extra argument: " << argv[firstCommandArg + 1] << "\n"
-                          << "Usage: ez doc <builtin> | ez doc --list\n";
+                          << "Usage: ez doc <builtin> | ez doc <file.ez>:<task> | ez doc --list\n";
                 return 2;
             }
             if (docTarget == "--help" || docTarget == "-h") {
@@ -1159,16 +1436,16 @@ int cli_main(int argc, char* argv[]) {
                 showBuiltinDocList();
                 return 0;
             }
-            if (showBuiltinDoc(docTarget)) return 0;
-            std::cerr << "No builtin documentation found for '" << docTarget
-                      << "'. Run 'ez doc --list' to see documented entries.\n";
+            std::string error;
+            if (showDocTarget(docTarget, error)) return 0;
+            std::cerr << error << '\n';
             return 1;
         }
 
         static const std::unordered_set<std::string> helpableCommands = {
             "install", "i", "add", "uninstall", "remove", "rm", "search",
             "info", "show", "bundle", "permissions", "perm", "test",
-            "--test", "init", "doc", "watch",
+            "--test", "init", "doc", "doctor", "explain", "watch",
             "--watch", "-w", "-c", "--eval", "-e", "version", "--version",
             "-v", "list", "ls", "publish", "yank", "unyank", "login",
             "register", "signup", "logout", "whoami", "config", "help"
@@ -1178,6 +1455,38 @@ int cli_main(int argc, char* argv[]) {
              std::string(argv[firstCommandArg]) == "-h")) {
             showCommandHelp(cmd);
             return 0;
+        }
+
+        if (cmd == "doctor") {
+            if (firstCommandArg < argc) {
+                std::cerr << "Usage: ez doctor\n";
+                return 2;
+            }
+            return runDoctor();
+        }
+
+        if (cmd == "explain") {
+            if (firstCommandArg >= argc) {
+                std::cerr << "Usage: ez explain <error message> | ez explain --list\n";
+                return 2;
+            }
+            if (std::string(argv[firstCommandArg]) == "--list") {
+                if (firstCommandArg + 1 < argc) {
+                    std::cerr << "ez explain --list does not accept additional arguments\n";
+                    return 2;
+                }
+                showExplanationList();
+                return 0;
+            }
+            std::string query;
+            for (int i = firstCommandArg; i < argc; ++i) {
+                if (!query.empty()) query += ' ';
+                query += argv[i];
+            }
+            if (showExplanation(query)) return 0;
+            std::cerr << "No built-in explanation matched that message. "
+                         "Run 'ez explain --list' to see supported categories.\n";
+            return 1;
         }
 
         // Answered from the binary alone, so it is checked before anything

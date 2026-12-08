@@ -92,6 +92,8 @@ ez hello.ez           # run a script
 ez --trace hello.ez   # run with bytecode execution tracing
 ez doc os_alloc       # show documentation for a builtin
 ez doc --list         # list documented builtins and APIs
+ez doctor             # check the interpreter and adjacent standard library
+ez explain "Cannot index nil"
 ez                    # start the REPL
 ```
 
@@ -189,11 +191,14 @@ completion.
 | `ez permissions <file.ez>` | List capabilities requested by a script |
 | `ez help [command]` / `ez --help` | Show general or command-specific help |
 | `ez doc <builtin>` / `ez doc --list` | Read embedded builtin documentation |
+| `ez doc <file.ez>:<task>` | Read `///` docs attached to a user-defined task |
+| `ez doctor` | Check the executable, embedded docs, and adjacent `lib/` |
+| `ez explain <error>` | Explain recognized errors with suggested fixes |
 
-Inside the REPL, use `:doc <builtin>` or `:doc --list`. The builtin catalog is
-embedded in the interpreter from [`BUILTINS.md`](../BUILTINS.md) at build time.
-You can also use `ez help <builtin>` to display an entry, or `ez help builtins`
-to list them.
+Inside the REPL, use `:doc <builtin>`, `:doc <file.ez>:<task>`, or
+`:doc --list`. The builtin catalog is embedded in the interpreter from
+[`BUILTINS.md`](../BUILTINS.md) at build time. You can also use
+`ez help <builtin>` to display an entry, or `ez help builtins` to list them.
 
 ### Bundling a standalone executable
 

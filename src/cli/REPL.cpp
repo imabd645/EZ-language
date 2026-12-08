@@ -145,10 +145,13 @@ void runRepl(bool traceExecution) {
 
         if (!inputState.needsMoreInput()) {
             if (line == "help") {
-                std::cout << "REPL commands:\n"
-                          << "  help       Show this help\n"
-                          << "  quit       Exit the REPL\n"
-                          << "  exit       Exit the REPL\n";
+                std::cout << "EZ REPL\n"
+                             "\n"
+                             "  help      Show this message\n"
+                             "  exit      Leave the REPL (also: quit, Ctrl+D)\n"
+                             "\n"
+                             "Blocks and multi-line statements continue on a \"...\" prompt.\n"
+                             "Run `ez --help` for command-line usage.\n";
                 continue;
             }
         }

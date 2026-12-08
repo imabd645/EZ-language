@@ -747,62 +747,65 @@ void showVersion() {
 }
 
 void showHelp() {
-    std::cout << "EZ Language Interpreter " << EZ_VERSION_STRING << std::endl;
-    std::cout << std::endl;
-    std::cout << "Usage:" << std::endl;
-    std::cout << "  ez                Run REPL (interactive mode)" << std::endl;
-    std::cout << "  ez <file.ez>      Run a script file" << std::endl;
-    std::cout << "  ez -c <code>      Run code passed in as a string" << std::endl;
-    std::cout << "  ez --watch <file> Run script in watch mode (auto-reload on save)" << std::endl;
-    std::cout << "  ez -w <file>      Short alias for --watch" << std::endl;
-    std::cout << "  ez <file.ez> [args...]   Arguments reach the script as argv" << std::endl;
-    std::cout << "  ez -c <code> [args...]   Arguments reach the code as argv" << std::endl;
-    std::cout << "  ez <file.ez> -- [args...] Pass args through even if they look like flags" << std::endl;
-    std::cout << "  ez --version      Print the interpreter version" << std::endl;
-    std::cout << std::endl;
-    std::cout << "Packages:" << std::endl;
-    std::cout << "  ez install                  Install everything in package.ez" << std::endl;
-    std::cout << "  ez install <pkg>[@range]    Add and install a package" << std::endl;
-    std::cout << "  ez install <pkg> --force    Replace a package ez did not install" << std::endl;
-    std::cout << "  ez uninstall <pkg>          Remove a package" << std::endl;
-    std::cout << "  ez list                     List installed packages" << std::endl;
-    std::cout << "  ez search <query>           Search the registry" << std::endl;
-    std::cout << "  ez info <pkg>               Show package details" << std::endl;
-    std::cout << "  ez init <name>              Scaffold a new package" << std::endl;
-    std::cout << std::endl;
-    std::cout << "Publishing:" << std::endl;
-    std::cout << "  ez register                 Create a registry account" << std::endl;
-    std::cout << "  ez login / logout / whoami  Manage your session" << std::endl;
-    std::cout << "  ez publish                  Publish the package in this directory" << std::endl;
-    std::cout << "  ez yank <pkg>@<version>     Hide a version from resolution" << std::endl;
-    std::cout << "  ez unyank <pkg>@<version>   Undo a yank" << std::endl;
-    std::cout << "  ez config registry [url]    Show or set the registry" << std::endl;
-    std::cout << std::endl;
-    std::cout << "  ez bundle <file.ez> [out.exe] [--gui] [--icon app.ico]  Create a standalone executable" << std::endl;
-    std::cout << "      --static        Embed the native libraries the program loads (os_load_lib) in the exe" << std::endl;
-    std::cout << "      --dynamic       Do not embed them; the exe finds them at run time (default)" << std::endl;
-    std::cout << "      --dll <file>    Embed this library too (repeatable; implies --static)" << std::endl;
-    std::cout << "      --dll-path <d>  Search <d> for libraries at bundle time and at run time (repeatable)" << std::endl;
-    std::cout << "  ez permissions <file.ez>    Analyze required security capabilities for a script" << std::endl;
-    std::cout << "  ez --help         Show this help message" << std::endl;
-    std::cout << std::endl;
-    std::cout << "Options:" << std::endl;
-    std::cout << "  --safe            Run in capability-based safe execution sandbox" << std::endl;
-    std::cout << "  --no-prompt       Do not prompt interactively for permissions in --safe mode" << std::endl;
-    std::cout << "  --allow-all, -A   Grant all permissions (bypasses --safe restrictions)" << std::endl;
-    std::cout << "  --allow-read[=p]  Grant file read permission (optionally restricted to path)" << std::endl;
-    std::cout << "  --allow-write[=p] Grant file write permission (optionally restricted to path)" << std::endl;
-    std::cout << "  --allow-net[=h]   Grant network access (optionally restricted to host)" << std::endl;
-    std::cout << "  --allow-ffi       Grant native FFI access" << std::endl;
-    std::cout << "  --allow-process   Grant process execution (system/exec) access" << std::endl;
-    std::cout << "  --dll-path <dir>  Add a directory searched by os_load_lib (repeatable; also EZ_DLL_PATH)" << std::endl;
-    std::cout << "  --trace           Trace bytecode execution" << std::endl;
-    std::cout << "  --debug           Show local variables in an uncaught exception's traceback" << std::endl;
-    std::cout << "  --no-typecheck    Disable the static type checker" << std::endl;
-    std::cout << "  --no-contracts    Disable contract enforcement" << std::endl;
-    std::cout << "  --no-warnings     Disable compiler and typechecker warnings" << std::endl;
-    std::cout << "  -W                Short alias for --no-warnings" << std::endl;
-    std::cout << std::endl;
+    std::cout << "EZ " << EZ_VERSION_STRING << "\n"
+R"(
+Usage:
+  ez [options] [file.ez] [args...]
+  ez <command> [arguments]
+
+Run:
+  ez                          Start the interactive REPL
+  ez <file.ez> [args...]      Run a script; args are available as argv
+  ez -c <code> [args...]      Run a code string
+  ez -w, --watch <file.ez>    Run a script and re-run it when it changes
+  ez --test <file.ez>         Run a script in test mode
+  ez <file.ez> -- [args...]   Pass everything after -- to the script untouched
+
+Build:
+  ez bundle <file.ez> [out.exe] [options]
+      --gui                   Hide the console window (Windows)
+      --icon <file.ico>       Set the executable icon (Windows)
+      --static                Embed the native libraries the program loads
+      --dynamic               Locate native libraries at run time (default)
+      --dll <file>            Embed an additional library (implies --static)
+      --dll-path <dir>        Search <dir> for libraries (repeatable)
+  ez permissions <file.ez>    List the capabilities a script requires
+
+Packages:
+  ez install [pkg[@range]]    Install a package, or all from package.ez
+  ez uninstall <pkg>          Remove a package
+  ez list                     List installed packages
+  ez search <query>           Search the registry
+  ez info <pkg>               Show package details
+  ez init <name>              Create a new package
+
+Registry:
+  ez register | login | logout | whoami
+  ez publish                  Publish the package in the current directory
+  ez yank | unyank <pkg>@<version>
+  ez config registry [url]    Show or set the registry URL
+
+Options:
+  --dll-path <dir>            Add a directory searched by os_load_lib
+                              (repeatable; EZ_DLL_PATH is also honoured)
+  --trace                     Trace bytecode execution
+  --debug                     Include local variables in error tracebacks
+  --no-typecheck              Disable the static type checker
+  --no-contracts              Disable contract enforcement
+  -W, --no-warnings           Suppress compiler warnings
+  -v, --version               Print the version
+  -h, --help                  Show this help
+
+Sandbox:
+  --safe                      Deny file, network, process and FFI access by default
+  --allow-read[=path]         Permit file reads
+  --allow-write[=path]        Permit file writes
+  --allow-net[=host]          Permit network access
+  --allow-process             Permit process execution
+  --allow-ffi                 Permit native library access
+  -A, --allow-all             Permit everything
+  --no-prompt                 Fail instead of asking for permission
+)";
 }
 
 // Defined in runtime/Runtime.cpp. String interning is opt-in per thread and only

@@ -214,3 +214,16 @@ c_ptr = os_ffi_create_callback(["ptr", "u32", "ptr", "ptr"], "int", myCallback)
 // Clean up when done to prevent memory leaks
 os_ffi_free_callback(c_ptr)
 ```
+
+Callback signatures must use recognized types: `void` (return only),
+`i8`/`u8`, `i16`/`u16`,
+`i32`/`u32`, `i64`/`u64`, `f32`/`f64` (`float`/`double` aliases), `ptr`, or
+`string`; `int` is a C signed 32-bit integer. Pointer arguments received by the
+EZ callback remain numeric for compatibility, while a callback returning `ptr`
+may return either a numeric address or an opaque pointer handle.
+
+Before freeing a callback, first unregister it from the native library and
+ensure no native thread can start another invocation. Freeing while a callback
+is executing reports an error instead of releasing the live closure; after the
+invocation finishes, retry `os_ffi_free_callback`. The callback cannot free
+itself while running.

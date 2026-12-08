@@ -34,9 +34,14 @@ user32 = os_load_lib("user32.dll")
 enumWindows = os_get_func(user32, "EnumWindows")
 
 # --- 1. runtime error caught inside the callback ----------------------------
-state = {"ran": false, "caught": false}
+state = {"ran": false, "caught": false, "freeRejected": false}
 cb1 = |hwnd, lparam| {
     state["ran"] = true
+    try {
+        os_ffi_free_callback(ref1)
+    } catch (e) {
+        state["freeRejected"] = true
+    }
     try {
         d = nil
         x = d["k"]            # runtime error: Cannot index nil
@@ -55,6 +60,10 @@ r1 = await spawn(worker1)
 check("worker survived a caught runtime error", r1, "worker1 done")
 check("the callback actually ran", state["ran"], true)
 check("the error was caught inside the callback", state["caught"], true)
+check("free during callback execution is rejected", state["freeRejected"], true)
+check("callback remains registered after rejected free", os_is_callback(ref1), true)
+os_ffi_free_callback(ref1)
+check("callback is unregistered after free", os_is_callback(ref1), false)
 
 # --- 2. `throw` caught inside the callback ----------------------------------
 state2 = {"caught": false}
@@ -70,6 +79,7 @@ f2 = spawn(worker2)
 r2 = await f2
 check("worker survived a caught throw", r2, "worker2 done")
 check("the throw was caught", state2["caught"], true)
+os_ffi_free_callback(ref2)
 
 # --- 3. the VM is still healthy afterward -----------------------------------
 task compute(a, b) { give a * b + 1 }
@@ -90,9 +100,19 @@ while i < 10 {
     task workerN() { os_call(enumWindows, "int", refN, 0)  give "ok" }
     fN = spawn(workerN)
     rN = await fN
+    os_ffi_free_callback(refN)
     i = i + 1
 }
 check("10 worker callbacks with errors survived", compute(2, 3), 7)
+
+invalidSignatureCaught = false
+try {
+    os_ffi_create_callback(["unknown"], "int", cb1)
+} catch (e) {
+    invalidSignatureCaught = true
+}
+check("unsupported callback types are rejected", invalidSignatureCaught, true)
+os_free_lib(user32)
 
 out ""
 out "========================================"

@@ -1,4 +1,6 @@
 #include "FFIInternal.h"
+#include <cstring>
+#include <exception>
 
 // ============================================================================
 // Native -> EZ callbacks. os_ffi_create_callback compiles an EZ function into a
@@ -16,105 +18,169 @@ struct CallbackClosure {
     RuntimeContext* interp;
     std::vector<std::string> sigTypes;
     std::string retType;
+    size_t activeCalls = 0;
 };
 
 static std::unordered_map<void*, CallbackClosure*> g_callbacks;
+static std::unordered_map<void*, CallbackClosure*> g_callbacksByData;
 static std::mutex g_callbacksMutex;
 
 // Capture the main thread ID when the application loads this translation unit
 static std::thread::id g_mainThreadId = std::this_thread::get_id();
 
+static ffi_type* ffiCallbackArgumentType(const std::string& type) {
+    if (type == "int" || type == "i32") return &ffi_type_sint32;
+    if (type == "i64") return &ffi_type_sint64;
+    if (type == "u64") return &ffi_type_uint64;
+    if (type == "i8") return &ffi_type_sint8;
+    if (type == "u8") return &ffi_type_uint8;
+    if (type == "i16") return &ffi_type_sint16;
+    if (type == "u16") return &ffi_type_uint16;
+    if (type == "u32") return &ffi_type_uint32;
+    if (type == "f32" || type == "float") return &ffi_type_float;
+    if (type == "f64" || type == "double") return &ffi_type_double;
+    if (type == "ptr" || type == "string") return &ffi_type_pointer;
+    return nullptr;
+}
+
+static ffi_type* ffiCallbackReturnType(const std::string& type) {
+    if (type == "void") return &ffi_type_void;
+    if (type == "int" || type == "i32") return &ffi_type_sint32;
+    if (type == "i64") return &ffi_type_sint64;
+    if (type == "u64") return &ffi_type_uint64;
+    if (type == "i8") return &ffi_type_sint8;
+    if (type == "u8") return &ffi_type_uint8;
+    if (type == "i16") return &ffi_type_sint16;
+    if (type == "u16") return &ffi_type_uint16;
+    if (type == "u32") return &ffi_type_uint32;
+    if (type == "f32" || type == "float") return &ffi_type_float;
+    if (type == "f64" || type == "double") return &ffi_type_double;
+    if (type == "ptr" || type == "string") return &ffi_type_pointer;
+    return nullptr;
+}
+
+static CallbackClosure* acquireCallback(void* userData) {
+    std::lock_guard<std::mutex> lock(g_callbacksMutex);
+    auto it = g_callbacksByData.find(userData);
+    if (it == g_callbacksByData.end()) return nullptr;
+    ++it->second->activeCalls;
+    return it->second;
+}
+
+static void releaseCallback(CallbackClosure* callback) {
+    std::lock_guard<std::mutex> lock(g_callbacksMutex);
+    if (callback->activeCalls > 0) --callback->activeCalls;
+}
+
+static void setCallbackDefaultResult(ffi_cif* cif, void* ret) {
+    if (cif && cif->rtype && ret && cif->rtype->size != 0) {
+        std::memset(ret, 0, cif->rtype->size);
+    }
+}
+
 static void ffi_callback_dispatcher(ffi_cif* cif, void* ret, void** args, void* user_data) {
-    CallbackClosure* cb = static_cast<CallbackClosure*>(user_data);
-    if (!cb || !cb->interp) return;
+    setCallbackDefaultResult(cif, ret);
+    CallbackClosure* cb = acquireCallback(user_data);
+    if (!cb) return;
+    struct InvocationGuard {
+        CallbackClosure* callback;
+        ~InvocationGuard() { releaseCallback(callback); }
+    } invocationGuard{cb};
+    if (!cb->interp) return;
 
-    std::vector<Value> ezArgs;
-    for (size_t i = 0; i < cb->sigTypes.size(); ++i) {
-        const std::string& type = cb->sigTypes[i];
-        if (type == "ptr") {
-            ezArgs.push_back(Value(static_cast<long long>(
-                reinterpret_cast<uintptr_t>(*(void**)args[i]))));
-        } else if (type == "int" || type == "i64" || type == "u64") {
-            long long val = *(long long*)args[i];
-            ezArgs.push_back(Value(val));
-        } else if (type == "i8") {
-            ezArgs.push_back(Value((long long)*(int8_t*)args[i]));
-        } else if (type == "u8") {
-            ezArgs.push_back(Value((long long)*(uint8_t*)args[i]));
-        } else if (type == "i16") {
-            ezArgs.push_back(Value((long long)*(int16_t*)args[i]));
-        } else if (type == "u16") {
-            ezArgs.push_back(Value((long long)*(uint16_t*)args[i]));
-        } else if (type == "i32") {
-            long long val = *(int32_t*)args[i];
-            ezArgs.push_back(Value(val));
-        } else if (type == "u32") {
-            long long val = *(uint32_t*)args[i];
-            ezArgs.push_back(Value(val));
-        } else if (type == "float" || type == "f32") {
-            double val = *(float*)args[i];
-            ezArgs.push_back(Value(val));
-        } else if (type == "double" || type == "f64") {
-            double val = *(double*)args[i];
-            ezArgs.push_back(Value(val));
-        } else if (type == "string") {
-            const char* str = *(const char**)args[i];
-            ezArgs.push_back(str ? Value(std::string(str)) : Value(""));
-        } else {
-            ezArgs.push_back(Value((long long)*(intptr_t*)args[i]));
-        }
-    }
-
-    Value result;
-    if (std::this_thread::get_id() == g_mainThreadId) {
-        result = cb->interp->callFunction(cb->ezFunction, ezArgs, 0, "ffi_callback");
-    } else {
-        std::promise<Value> p;
-        auto f = p.get_future();
-        EventLoop::instance().pushTask([cb, ezArgs, &p]() {
-            try {
-                p.set_value(cb->interp->callFunction(cb->ezFunction, ezArgs, 0, "ffi_callback"));
-            } catch (...) {
-                p.set_value(Value());
+    try {
+        std::vector<Value> ezArgs;
+        for (size_t i = 0; i < cb->sigTypes.size(); ++i) {
+            const std::string& type = cb->sigTypes[i];
+            if (type == "ptr") {
+                ezArgs.push_back(Value(static_cast<long long>(
+                    reinterpret_cast<uintptr_t>(*(void**)args[i]))));
+            } else if (type == "int" || type == "i32") {
+                ezArgs.push_back(Value(static_cast<long long>(*(int32_t*)args[i])));
+            } else if (type == "i64" || type == "u64") {
+                long long val = *(long long*)args[i];
+                ezArgs.push_back(Value(val));
+            } else if (type == "i8") {
+                ezArgs.push_back(Value((long long)*(int8_t*)args[i]));
+            } else if (type == "u8") {
+                ezArgs.push_back(Value((long long)*(uint8_t*)args[i]));
+            } else if (type == "i16") {
+                ezArgs.push_back(Value((long long)*(int16_t*)args[i]));
+            } else if (type == "u16") {
+                ezArgs.push_back(Value((long long)*(uint16_t*)args[i]));
+            } else if (type == "u32") {
+                long long val = *(uint32_t*)args[i];
+                ezArgs.push_back(Value(val));
+            } else if (type == "float" || type == "f32") {
+                double val = *(float*)args[i];
+                ezArgs.push_back(Value(val));
+            } else if (type == "double" || type == "f64") {
+                double val = *(double*)args[i];
+                ezArgs.push_back(Value(val));
+            } else if (type == "string") {
+                const char* str = *(const char**)args[i];
+                ezArgs.push_back(str ? Value(std::string(str)) : Value(""));
+            } else {
+                ezArgs.push_back(Value((long long)*(intptr_t*)args[i]));
             }
-        });
-        result = f.get();
-    }
-
-    if (cb->retType == "ptr") {
-        *(void**)ret = result.isFFIPointer()
-            ? reinterpret_cast<void*>(result.asFFIPointer()->address)
-            : result.isNumber() ? reinterpret_cast<void*>(ffiPointerAddress(result)) : nullptr;
-    } else if (cb->retType == "int" || cb->retType == "i64" || cb->retType == "u64") {
-        *(long long*)ret = result.isNumber() ? (long long)result.asNumber() : 0;
-    } else if (cb->retType == "i8") {
-        *(ffi_sarg*)ret = result.isNumber() ? (int8_t)result.asNumber() : 0;
-    } else if (cb->retType == "u8") {
-        *(ffi_arg*)ret = result.isNumber() ? (uint8_t)result.asNumber() : 0;
-    } else if (cb->retType == "i16") {
-        *(ffi_sarg*)ret = result.isNumber() ? (int16_t)result.asNumber() : 0;
-    } else if (cb->retType == "u16") {
-        *(ffi_arg*)ret = result.isNumber() ? (uint16_t)result.asNumber() : 0;
-    } else if (cb->retType == "i32") {
-        *(ffi_sarg*)ret = result.isNumber() ? (int32_t)result.asNumber() : 0;
-    } else if (cb->retType == "u32") {
-        *(ffi_arg*)ret = result.isNumber() ? (uint32_t)result.asNumber() : 0;
-    } else if (cb->retType == "float" || cb->retType == "f32") {
-        *(float*)ret = result.isNumber() ? (float)result.asFloat() : 0.0f;
-    } else if (cb->retType == "double" || cb->retType == "f64") {
-        *(double*)ret = result.isNumber() ? result.asFloat() : 0.0;
-    } else if (cb->retType == "string") {
-        if (result.isNil()) {
-            *(const char**)ret = nullptr;
-        } else {
-            thread_local std::string tl_callbackRetStr;
-            tl_callbackRetStr = result.toString();
-            *(const char**)ret = tl_callbackRetStr.c_str();
         }
-    } else if (cb->retType == "void") {
-        // do nothing
-    } else {
-        *(intptr_t*)ret = result.isNumber() ? (intptr_t)result.asNumber() : 0;
+
+        Value result;
+        if (std::this_thread::get_id() == g_mainThreadId) {
+            result = cb->interp->callFunction(cb->ezFunction, ezArgs, 0, "ffi_callback");
+        } else {
+            std::promise<Value> p;
+            auto f = p.get_future();
+            EventLoop::instance().pushTask([cb, ezArgs, &p]() {
+                try {
+                    p.set_value(cb->interp->callFunction(cb->ezFunction, ezArgs, 0, "ffi_callback"));
+                } catch (...) {
+                    p.set_exception(std::current_exception());
+                }
+            });
+            result = f.get();
+        }
+
+        if (cb->retType == "ptr") {
+            *(void**)ret = result.isFFIPointer()
+                               ? reinterpret_cast<void*>(result.asFFIPointer()->address)
+                           : result.isNumber() ? reinterpret_cast<void*>(ffiPointerAddress(result))
+                                               : nullptr;
+        } else if (cb->retType == "int" || cb->retType == "i32") {
+            *(ffi_sarg*)ret = result.isNumber() ? (int32_t)result.asNumber() : 0;
+        } else if (cb->retType == "i64" || cb->retType == "u64") {
+            *(long long*)ret = result.isNumber() ? (long long)result.asNumber() : 0;
+        } else if (cb->retType == "i8") {
+            *(ffi_sarg*)ret = result.isNumber() ? (int8_t)result.asNumber() : 0;
+        } else if (cb->retType == "u8") {
+            *(ffi_arg*)ret = result.isNumber() ? (uint8_t)result.asNumber() : 0;
+        } else if (cb->retType == "i16") {
+            *(ffi_sarg*)ret = result.isNumber() ? (int16_t)result.asNumber() : 0;
+        } else if (cb->retType == "u16") {
+            *(ffi_arg*)ret = result.isNumber() ? (uint16_t)result.asNumber() : 0;
+        } else if (cb->retType == "u32") {
+            *(ffi_arg*)ret = result.isNumber() ? (uint32_t)result.asNumber() : 0;
+        } else if (cb->retType == "float" || cb->retType == "f32") {
+            *(float*)ret = result.isNumber() ? (float)result.asFloat() : 0.0f;
+        } else if (cb->retType == "double" || cb->retType == "f64") {
+            *(double*)ret = result.isNumber() ? result.asFloat() : 0.0;
+        } else if (cb->retType == "string") {
+            if (result.isNil()) {
+                *(const char**)ret = nullptr;
+            } else {
+                thread_local std::string tl_callbackRetStr;
+                tl_callbackRetStr = result.toString();
+                *(const char**)ret = tl_callbackRetStr.c_str();
+            }
+        } else if (cb->retType == "void") {
+            // do nothing
+        }
+    } catch (const std::exception& error) {
+        std::cerr << "[FFI callback] " << error.what() << std::endl;
+        setCallbackDefaultResult(cif, ret);
+    } catch (...) {
+        std::cerr << "[FFI callback] unknown exception" << std::endl;
+        setCallbackDefaultResult(cif, ret);
     }
 }
 
@@ -143,44 +209,40 @@ void registerFFICallback(RuntimeContext& interp) {
 
     interp.defineGlobal("os_ffi_create_callback", Value::makeNativeFunction("os_ffi_create_callback", 3,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (!args[0].isArray()) { interp.runtimeError("arg 0 must be array of strings", 0, ""); return Value(); }
+            if (!args[0].isArray() || !args[1].isString() || !args[2].isCallable()) {
+                interp.runtimeError("os_ffi_create_callback expects (signatureArray, returnType, callable)", 0, "");
+                return Value();
+            }
             interp.getGlobalEnv()->enableGlobalSlotSynchronization();
             std::vector<std::string> sigTypes;
-            for (auto& v : args[0].asArray().getElementsCopy()) sigTypes.push_back(v.toString());
-            std::string retType = args[1].toString();
-            Value ezFunction = args[2];
-
-            CallbackClosure* cb = new CallbackClosure();
-            cb->ezFunction = ezFunction;
-            cb->interp = &interp;
-            cb->sigTypes = sigTypes;
-            cb->retType = retType;
-
-            for(auto t : sigTypes) {
-                if (t == "int" || t == "ptr" || t == "i64" || t == "u64") cb->argTypes.push_back(&ffi_type_sint64);
-                else if (t == "i8") cb->argTypes.push_back(&ffi_type_sint8);
-                else if (t == "u8") cb->argTypes.push_back(&ffi_type_uint8);
-                else if (t == "i16") cb->argTypes.push_back(&ffi_type_sint16);
-                else if (t == "u16") cb->argTypes.push_back(&ffi_type_uint16);
-                else if (t == "i32") cb->argTypes.push_back(&ffi_type_sint32);
-                else if (t == "u32") cb->argTypes.push_back(&ffi_type_uint32);
-                else if (t == "float" || t == "f32") cb->argTypes.push_back(&ffi_type_float);
-                else if (t == "double" || t == "f64") cb->argTypes.push_back(&ffi_type_double);
-                else if (t == "string") cb->argTypes.push_back(&ffi_type_pointer);
-                else cb->argTypes.push_back(&ffi_type_pointer);
+            std::vector<ffi_type*> argTypes;
+            for (const auto& value : args[0].asArray().getElementsCopy()) {
+                if (!value.isString()) {
+                    interp.runtimeError("os_ffi_create_callback: signature entries must be strings", 0, "");
+                    return Value();
+                }
+                std::string typeName = value.asString();
+                ffi_type* type = ffiCallbackArgumentType(typeName);
+                if (!type) {
+                    interp.runtimeError("os_ffi_create_callback: unsupported argument type '" + typeName + "'", 0, "");
+                    return Value();
+                }
+                sigTypes.push_back(std::move(typeName));
+                argTypes.push_back(type);
+            }
+            std::string retType = args[1].asString();
+            ffi_type* ffiRetType = ffiCallbackReturnType(retType);
+            if (!ffiRetType) {
+                interp.runtimeError("os_ffi_create_callback: unsupported return type '" + retType + "'", 0, "");
+                return Value();
             }
 
-            ffi_type* ffiRetType = &ffi_type_void;
-            if (retType == "int" || retType == "ptr" || retType == "i64" || retType == "u64") ffiRetType = &ffi_type_sint64;
-            else if (retType == "i8") ffiRetType = &ffi_type_sint8;
-            else if (retType == "u8") ffiRetType = &ffi_type_uint8;
-            else if (retType == "i16") ffiRetType = &ffi_type_sint16;
-            else if (retType == "u16") ffiRetType = &ffi_type_uint16;
-            else if (retType == "i32") ffiRetType = &ffi_type_sint32;
-            else if (retType == "u32") ffiRetType = &ffi_type_uint32;
-            else if (retType == "float" || retType == "f32") ffiRetType = &ffi_type_float;
-            else if (retType == "double" || retType == "f64") ffiRetType = &ffi_type_double;
-            else if (retType == "string") ffiRetType = &ffi_type_pointer;
+            CallbackClosure* cb = new CallbackClosure();
+            cb->ezFunction = args[2];
+            cb->interp = &interp;
+            cb->argTypes = std::move(argTypes);
+            cb->sigTypes = std::move(sigTypes);
+            cb->retType = retType;
 
             if (ffi_prep_cif(&cb->cif, FFI_DEFAULT_ABI, cb->argTypes.size(), ffiRetType, cb->argTypes.data()) != FFI_OK) {
                 delete cb;
@@ -206,6 +268,7 @@ void registerFFICallback(RuntimeContext& interp) {
             {
                 std::lock_guard<std::mutex> lock(g_callbacksMutex);
                 g_callbacks[bound_ptr] = cb;
+                g_callbacksByData[cb] = cb;
             }
 
             return Value((long long)(intptr_t)bound_ptr);
@@ -219,13 +282,25 @@ void registerFFICallback(RuntimeContext& interp) {
                 return Value();
             }
             void* ptr = reinterpret_cast<void*>(ffiPointerAddress(args[0]));
-            std::lock_guard<std::mutex> lock(g_callbacksMutex);
-            auto it = g_callbacks.find(ptr);
-            if (it != g_callbacks.end()) {
-                ffi_closure_free(it->second->closure);
-                delete it->second;
-                g_callbacks.erase(it);
+            CallbackClosure* callback = nullptr;
+            {
+                std::lock_guard<std::mutex> lock(g_callbacksMutex);
+                auto it = g_callbacks.find(ptr);
+                if (it == g_callbacks.end()) return Value();
+                if (it->second->activeCalls != 0) {
+                    callback = nullptr;
+                } else {
+                    callback = it->second;
+                    g_callbacksByData.erase(callback);
+                    g_callbacks.erase(it);
+                }
             }
+            if (!callback) {
+                interp.runtimeError("os_ffi_free_callback: callback is executing; stop native calls and retry after they finish", 0, "");
+                return Value();
+            }
+            ffi_closure_free(callback->closure);
+            delete callback;
             return Value();
         }));
 

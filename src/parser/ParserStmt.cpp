@@ -132,10 +132,9 @@ StmtPtr Parser::statement() {
                 if (name == "ratelimit") {
                     if (callExpr->arguments.size() >= 2) {
                         // Both arguments must actually BE literals for this to be
-                        // the built-in @ratelimit -- per the docs, a count from a
-                        // variable should fall through to "not recognized as the
-                        // built-in decorator" (same as @persist with a variable
-                        // path). The old code checked only the argument *count*
+                        // the built-in @ratelimit -- a count from a variable should
+                        // fall through to "not recognized as the built-in
+                        // decorator". The old code checked only the argument *count*
                         // here, then tried to extract a literal value and quietly
                         // defaulted `count` to 0 (its initializer) whenever that
                         // failed -- so `@ratelimit(n, "minute")` silently became
@@ -1159,11 +1158,10 @@ StmtPtr Parser::modelStatement() {
                 isAsync = true;
             }
 
-            // Collect decorators on a method: @cached is the one built-in
-            // that's meaningful per-method (the others -- @audited,
-            // @snapshot, @persist, @ratelimit -- are whole-instance
-            // behaviors and belong on the model itself, not one method of
-            // it). Anything else is a user-defined decorator; this used to
+            // Collect decorators on a method: @cached is the built-in
+            // specifically handled here. Other decorators are handled by
+            // their declaration-specific logic. Anything else is a
+            // user-defined decorator; this used to
             // be a single hardcoded check for the literal token "cached"
             // with no fallback, so ANY other decorator -- including a
             // perfectly ordinary custom `@logged`/`@timed` wrapper -- was a

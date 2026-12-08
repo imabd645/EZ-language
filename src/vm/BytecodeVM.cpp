@@ -513,12 +513,11 @@ void BytecodeVM::initBuiltins() {
         // `obj.field = x` assignment. That's not just a missing log line:
         // for @cached, it left a *stale, wrong* result in place --
         // Cart.total() kept reporting the pre-rollback price forever,
-        // silently, with no error. Property-level @persist and validation
-        // rules are deliberately NOT re-run here: replaying a value that
-        // was already valid when it was captured in the snapshot shouldn't
-        // need re-validating, and a snapshot's whole point is being an
-        // offline, in-memory copy rather than something that re-triggers
-        // side effects like a database write on restore.
+        // silently, with no error. Validation rules are deliberately NOT
+        // re-run here: replaying a value that was already valid when it was
+        // captured in the snapshot shouldn't need re-validating, and a
+        // snapshot's whole point is being an offline, in-memory copy rather
+        // than something that re-triggers side effects.
         for (const auto& pair : snap->getMapCopy()) {
             Value oldValue;
             if (klass->behaviors.audited || klass->behaviors.hasCached) {

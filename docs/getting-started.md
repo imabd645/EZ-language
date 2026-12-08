@@ -5,9 +5,9 @@
 EZ's **core language is cross-platform**: the lexer, parser, static type
 checker, bytecode compiler, VM, garbage collector, async event loop
 (libuv), threading primitives, standard builtins, streaming file I/O, HTTP
-client, SQLite/FFI layer all build and run on Windows, Linux, and macOS —
-`CMakeLists.txt` has a dedicated non-Windows link path
-(`sqlite3 ffi uv curl ssl crypto dl pthread`) and none of `src/lexer/`,
+client, and FFI layer all build and run on Windows, Linux, and macOS.
+SQLite support is provided by the EZ `lib/sqlite` module through FFI, not by a
+SQLite dependency linked into the interpreter. None of `src/lexer/`,
 `src/parser/`, `src/compiler/`, `src/vm/`, `src/gc/`, `src/typechecker/`, or
 `src/eventloop/` contain any Windows-specific code.
 
@@ -20,9 +20,9 @@ executable when `WIN32` is set. The core interpreter and all other builtins are 
 | C++17 compiler (MinGW-w64/MSVC on Windows; GCC/Clang on Linux/macOS) | Building the interpreter |
 | CMake 3.10+ | Build system |
 | libcurl | HTTP client (`http_get`, `http_post`, `fetch`) |
-| libsqlite3 | Linked by CMake; backs `@persist` and is available to `ezlib` packages via FFI (there are no `db_*` builtins in C++) |
 | libffi | FFI callback trampolines |
 | libuv | The async event loop |
+| SQLite shared library | Runtime dependency of the `lib/sqlite` module when used; resolved through FFI |
 | Win32 SDK (`dwmapi`, `uxtheme`) | Windows only — GUI dark-mode/theme APIs |
 
 ## Building from source
@@ -64,8 +64,8 @@ cmake ..
 cmake --build . -j$(nproc)
 ```
 
-`CMakeLists.txt`'s non-Windows branch links `sqlite3 ffi uv curl ssl crypto
-dl pthread` from your system package manager (`apt`/`dnf`/Homebrew) and
+`CMakeLists.txt`'s non-Windows branch links `ffi uv curl ssl crypto dl pthread`
+from your system package manager (`apt`/`dnf`/Homebrew) and
 skips the `src/gui/` sources entirely — the resulting `ez` binary runs
 scripts, the REPL, async/concurrency, FFI, networking, and the whole
 standard builtin surface identically to Windows. Calling a `gui_*` builtin

@@ -157,8 +157,8 @@ looks like a static member read. Two mistakes are rejected at parse time: a
 
 ## 6. Decorators
 
-`@cached`, `@audited`, `@snapshot` and `@persist("f.db")` attach behaviour to a
-model, and you can write your own with the `decorator` keyword. See
+`@cached`, `@audited` and `@snapshot` attach behaviour to a model, and you can
+write your own with the `decorator` keyword. See
 [Decorators](10_Decorators.md).
 
 Additionally, the **`@validate`** decorator can be applied directly to model properties to enforce rules automatically on assignment:

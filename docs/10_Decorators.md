@@ -1,7 +1,7 @@
 # Decorators
 
 A decorator is an `@name` written directly above a `task` or `model` that changes
-how it behaves. EZ has five built into the interpreter, plus a `decorator`
+how it behaves. EZ has four built into the interpreter, plus a `decorator`
 keyword for writing your own.
 
 ```ez
@@ -30,7 +30,6 @@ Several may be stacked, one per line.
 | `@cached` | task / model method | Remembers the result; recomputed when the instance changes |
 | `@audited` | model | Records every property change |
 | `@snapshot` | model | Enables `snapshot()`, `rollback()`, `snapshot_diff()` |
-| `@persist("file.db")` | model | Saves property writes to SQLite |
 | `@ratelimit(n, "period")` | task | Caps how often the task may be called |
 
 Applying one to the wrong kind of declaration is **silently ignored** — the
@@ -170,44 +169,6 @@ out as JSON. As with `audit()`, calling these on an undecorated model is an erro
 
 ---
 
-## `@persist("file.db")`
-
-Writes every property change to a SQLite file, so the values survive a restart.
-
-```ez
-@persist("settings.db")
-model Settings {
-    init() { self.theme = "dark" }
-}
-
-s = Settings()
-s.theme = "light"        # written to settings.db immediately
-
-# In a later run:
-s = Settings.load()      # an instance carrying the saved values
-s.theme                  # "light"
-```
-
-`Model.load()` is added automatically to a persisted model. Values are stored in
-an `EZ_Persist(prop, val)` table, created on first write.
-
-**The path must be a plain string literal.** A variable is not recognised as the
-built-in decorator at all — it is treated as a user-defined one, and since no
-function named `persist` exists, it fails at the declaration:
-
-```ez
-@persist("app.db")     # correct
-
-dbPath = "app.db"
-@persist(dbPath)       # Error: Value is not callable: nil
-```
-
-Because storage is keyed by property name in one shared table, a `@persist` model
-is best used for a **single instance** — application settings, a counter, a
-cursor. Two instances of the same persisted model write over each other.
-
-**Warning on File Locking**: `@persist` keeps the underlying SQLite connection open for the lifetime of the process. Attempting to manually delete or clean up the database file via `File.remove()` from within the same script will throw an `IOError` due to the active process lock.
-
 ---
 
 ## `@ratelimit(count, "period")`
@@ -285,11 +246,10 @@ registration happens with the unguarded function.
 
 - **Wrong target is silent.** `@cached` on a model, or `@audited` on a task, is
   accepted and ignored.
-- **Built-in decorator arguments must be literals.** `@persist(path)` and
-  `@ratelimit(n, unit)` are not recognised as built-ins and become user
-  decorators, failing with `Value is not callable: nil`.
+- **Built-in decorator arguments must be literals.** `@ratelimit(n, unit)` is
+  not recognised as a built-in and becomes a user decorator, failing with
+  `Value is not callable: nil`.
 - **`@cached` does not memoize free functions by argument** — see above.
-- **`@persist` shares one table per file.** One instance per persisted model.
 - **Decorators cannot be applied to anything else** — not variables, not `struct`,
   not `enum`.
 

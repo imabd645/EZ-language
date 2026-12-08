@@ -67,9 +67,10 @@ registry, built on top of the native concurrency and networking primitives.
 See [standard-library.md](standard-library.md).
 
 ### Does EZ have a database driver built in?
-No `db_*` builtins exist in the C++ runtime, even though `sqlite3` is
-linked (it backs the `@persist` decorator). Full database/ORM support comes
-from the `ezlib` `db`/`orm` package.
+No `db_*` builtins exist in the C++ runtime, and SQLite is no longer linked
+into the interpreter. SQLite access is available through the EZ `lib/sqlite`
+and `lib/db` modules, which use FFI to load a platform SQLite shared library.
+The former `@persist` decorator has been removed.
 
 ### How do I handle errors?
 `try`/`catch`/`finally`, with typed catches (`catch (TypeName e)`) for

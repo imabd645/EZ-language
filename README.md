@@ -96,7 +96,7 @@ EZ is designed to be extremely lightweight and blazingly fast.
 | C++17 compiler (MinGW-w64 / MSVC) | Building the interpreter |
 | CMake 3.10+ | Build system |
 | libcurl | HTTP client (`http_get`, `http_post`, `fetch`) |
-| libsqlite3 | Linked by CMake. There are no `db_*` builtins — it backs `@persist` and is available to `ezlib` packages via FFI |
+| SQLite shared library | Used by the EZ `lib/sqlite` module through FFI; it is not linked into the interpreter |
 | Win32 SDK (`dwmapi`, `uxtheme`) | GUI dark-mode/theme APIs |
 
 ### Build with CMake
@@ -1575,7 +1575,7 @@ A summary of places where this repository's source diverges from commonly-circul
 
 - **`-2 ** 2` is `4`, not `-4`** — unary minus binds tighter than `**` here, unlike Python and standard mathematical notation. Write `-(2 ** 2)` when you mean the negation of the power.
 - **String interpolation uses `` `text {expr}` ``**, not `` `text ${expr}` ``.
-- **No `db_*` (SQLite) or `pdf_*` builtins exist in C++** despite `sqlite3` being linked by CMake — any database or PDF functionality must come from an `ezlib` package.
+- **No `db_*` (SQLite) or `pdf_*` builtins exist in C++.** SQLite access is provided by the EZ `lib/sqlite`/`lib/db` modules through FFI; `@persist` is no longer a built-in decorator.
 - **No `md5`, `sha256`, or `hmac_sha256` builtins exist in C++** — general hashing lives in the `ezlib` `crypto` package. Base64 is partly covered: `b64url_encode`/`b64url_decode` (URL-safe alphabet) and `hex_to_bytes` are builtins, but standard-alphabet `base64_encode`/`base64_decode` are not.
 - **No `listDir`, `getenv`, `setenv`, or `exec` builtins exist in C++.** File deletion, renaming and existence checks are available as statics on the `File` class (`File.remove`, `File.rename`, `File.exists`, `File.size`) rather than as free functions; directory listing and process control must come from an `ezlib` package or the FFI.
 - **No `http_put`, `http_delete`, or `startServer`** C++ builtins — only `http_get`, `http_post`, and `fetch`.

@@ -17,7 +17,7 @@ This document provides a comprehensive breakdown of platform support in the EZ P
 | **Standard Builtins** (Math, String, Arrays, Dictionaries, JSON, Time/Date) | ✅ Fully Supported | ✅ Fully Supported | ✅ Fully Supported |
 | **Streaming File I/O** (`File` class, read/write/seek/tell) | ✅ Fully Supported | ✅ Fully Supported | ✅ Fully Supported |
 | **Networking & HTTP Client** (`libcurl`) | ✅ Fully Supported | ✅ Fully Supported | ✅ Fully Supported |
-| **SQLite & ORM Engine** (`libsqlite3`) | ✅ Fully Supported | ✅ Fully Supported | ✅ Fully Supported |
+| **SQLite/database modules** (`lib/sqlite`, `lib/db`; via FFI) | ✅ System library | ✅ System library | ✅ System library |
 | **FFI Core** (`libffi`, Structs, Callbacks, Memory Ops, Crash Guards) | ✅ Fully Supported | ✅ Fully Supported | ✅ Fully Supported |
 | **Native GUI Framework** (`gui_*` builtins) | ✅ Supported | ❌ Not Supported | ❌ Not Supported |
 | **Executable Packager** (`ez package`) | ✅ Fully Supported | ✅ Fully Supported | ✅ Fully Supported |

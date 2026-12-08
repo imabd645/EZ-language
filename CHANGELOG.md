@@ -8,36 +8,15 @@ Until then, minor versions may include breaking changes.
 
 ## [Unreleased]
 
-### Added
-- `--dll-path <dir>` (repeatable) and the `EZ_DLL_PATH` environment variable:
-  extra directories searched by `os_load_lib` before the system loader
-- `os_load_lib` now also searches the script's directory, the interpreter's
-  directory, and a `dlls/` folder in each; a missing extension is completed
-- `ez bundle --static` embeds the native libraries a program loads (found by
-  scanning string literals, plus any `--dll <file>`) in the executable;
-  `--dynamic` (the default) leaves them to be found at run time
-- `ez bundle --dll-path <dir>` searches `<dir>` at bundle time and bakes it
-  into the executable as a run-time search directory
+## [5.5.0] - Draft
 
-### Changed
-- On Windows a resolved library path is loaded with
-  `LOAD_WITH_ALTERED_SEARCH_PATH`, so its sibling DLLs are found
+See the [v5.5.0 release notes](docs/release-notes-v5.5.0.md) for the complete
+feature, fix, compatibility, security, and removal summary.
 
 ## [5.4.0] - 2026-11-16
 
-### Added
-- `argv` and `scriptName` globals for command-line argument access
-- Enum support with auto-numbering, explicit values, and decorators
-- Comprehensive fault-handling tests in the VM
-
-### Changed
-- Improved cross-platform support and error handling in `src/`
-- Enhanced database library symbol resolution
-- Unified `build.bat` and `build_cmake.bat` around the canonical CMake
-  configuration and documented the current deployment layout
-
-### Fixed
-- SQLite FFI probe step no longer causes CI job failures on some environments
+See the [v5.4.0 release notes](docs/release-notes-v5.4.0.md) for the complete
+feature, fix, compatibility, build, and removal summary.
 
 ## [4.0.0] - 2026-08-14
 
@@ -71,7 +50,8 @@ Pre-4.0 history predates this changelog and is not fully itemized here. Highligh
 
 For full commit-level detail on any version, see the [commit history](https://github.com/imabd645/EZ-language/commits/main).
 
-[Unreleased]: https://github.com/imabd645/EZ-language/compare/v5.4.0...main
+[Unreleased]: https://github.com/imabd645/EZ-language/compare/v5.5.0...main
+[5.5.0]: https://github.com/imabd645/EZ-language/compare/v5.4.0...v5.5.0
 [5.4.0]: https://github.com/imabd645/EZ-language/compare/v5.3.0...v5.4.0
 [5.3.0]: https://github.com/imabd645/EZ-language/releases/tag/v5.3.0
 [4.0.0]: https://github.com/imabd645/EZ-language/releases/tag/v4.0.0

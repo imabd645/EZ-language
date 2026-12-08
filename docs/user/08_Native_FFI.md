@@ -35,6 +35,20 @@ handles, and native function pointers accept opaque handles as well as legacy
 numeric addresses. `os_struct_pack` accepts a handle for a `ptr` field. Handles
 do not own or validate the pointed-to memory; invalid addresses remain unsafe.
 
+Every successful `os_load_lib` call owns one loader reference and must be paired
+with `os_free_lib`. Releasing a handle not returned by `os_load_lib`, or
+releasing the same reference twice, reports a runtime error. Multiple loads of
+the same library are tracked as separate references. Unload only after native
+calls using the library and its function pointers have finished.
+
+`os_ffi_resource_stats()` returns a dictionary with `allocations`,
+`allocated_bytes`, `libraries`, `library_references`, `callbacks`, and
+`active_callbacks` counts. Allocation values cover tracked `os_alloc` blocks;
+library values cover successful `os_load_lib` calls. The counters are diagnostic
+only: resources are not automatically freed, and native pointers not created by
+these FFI APIs are not included. Each registry is read under its own lock, so
+concurrent resource changes may occur between fields.
+
 ### Where `os_load_lib` looks
 
 For a bare name such as `"mylib.dll"` the search order is:

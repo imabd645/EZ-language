@@ -18,6 +18,12 @@
 // by the SEH/VEH guard, not by bounds checking.
 static std::map<uintptr_t, size_t> g_ffiAllocs; // base address -> size
 static std::mutex                  g_ffiAllocsMutex;
+struct FfiLibraryReferences {
+    size_t references = 0;
+    size_t releasesInProgress = 0;
+};
+static std::map<uintptr_t, FfiLibraryReferences> g_ffiLibraries;
+static std::mutex g_ffiLibrariesMutex;
 
 void ffiTrackAlloc(uintptr_t addr, size_t size) {
     if (!addr) return;
@@ -33,6 +39,59 @@ bool ffiUntrackAlloc(uintptr_t addr) {
     if (it == g_ffiAllocs.end()) return false;
     g_ffiAllocs.erase(it);
     return true;
+}
+
+void ffiGetAllocationStats(size_t& allocationCount, size_t& allocatedBytes) {
+    std::lock_guard<std::mutex> lock(g_ffiAllocsMutex);
+    allocationCount = g_ffiAllocs.size();
+    allocatedBytes = 0;
+    for (const auto& allocation : g_ffiAllocs) {
+        if (allocation.second > std::numeric_limits<size_t>::max() - allocatedBytes) {
+            allocatedBytes = std::numeric_limits<size_t>::max();
+            break;
+        }
+        allocatedBytes += allocation.second;
+    }
+}
+
+void ffiTrackLibrary(uintptr_t handle) {
+    if (!handle) return;
+    std::lock_guard<std::mutex> lock(g_ffiLibrariesMutex);
+    ++g_ffiLibraries[handle].references;
+}
+
+bool ffiBeginLibraryRelease(uintptr_t handle) {
+    std::lock_guard<std::mutex> lock(g_ffiLibrariesMutex);
+    auto it = g_ffiLibraries.find(handle);
+    if (it == g_ffiLibraries.end() ||
+        it->second.references <= it->second.releasesInProgress) {
+        return false;
+    }
+    ++it->second.releasesInProgress;
+    return true;
+}
+
+void ffiFinishLibraryRelease(uintptr_t handle, bool released) {
+    std::lock_guard<std::mutex> lock(g_ffiLibrariesMutex);
+    auto it = g_ffiLibraries.find(handle);
+    if (it == g_ffiLibraries.end()) return;
+    if (it->second.releasesInProgress > 0) --it->second.releasesInProgress;
+    if (released && it->second.references > 0) --it->second.references;
+    if (it->second.references == 0) g_ffiLibraries.erase(it);
+}
+
+void ffiGetLibraryStats(size_t& libraryCount, size_t& referenceCount) {
+    std::lock_guard<std::mutex> lock(g_ffiLibrariesMutex);
+    libraryCount = g_ffiLibraries.size();
+    referenceCount = 0;
+    for (const auto& library : g_ffiLibraries) {
+        if (library.second.references >
+            std::numeric_limits<size_t>::max() - referenceCount) {
+            referenceCount = std::numeric_limits<size_t>::max();
+            break;
+        }
+        referenceCount += library.second.references;
+    }
 }
 
 // Bounds policy for os_read_*/os_write_*:

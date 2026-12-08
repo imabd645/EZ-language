@@ -321,26 +321,49 @@ void registerFFICall(RuntimeContext& interp) {
             DWORD flags = std::filesystem::path(target).is_absolute()
                               ? LOAD_WITH_ALTERED_SEARCH_PATH : 0;
             HMODULE handle = LoadLibraryExA(target.c_str(), NULL, flags);
+            if (handle) ffiTrackLibrary(reinterpret_cast<uintptr_t>(handle));
             return Value((long long)(reinterpret_cast<uintptr_t>(handle)));
 #else
             void* handle = dlopen(target.c_str(), RTLD_LAZY);
+            if (handle) ffiTrackLibrary(reinterpret_cast<uintptr_t>(handle));
             return Value((long long)(reinterpret_cast<uintptr_t>(handle)));
 #endif
         }));
 
 
         interp.defineGlobal("os_free_lib", Value::makeNativeFunction("os_free_lib", 1,
-    [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-        if (!ffiIsPointerValue(args[0])) return Value();
+        [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+            if (!ffiIsPointerValue(args[0])) {
+                interp.runtimeError("os_free_lib expects a pointer or numeric library handle", 0, "");
+                return Value();
+            }
+            uintptr_t address = ffiPointerAddress(args[0]);
+            if (!ffiBeginLibraryRelease(address)) {
+                interp.runtimeError("os_free_lib: handle was not returned by os_load_lib or is already being released", 0, "");
+                return Value();
+            }
+            bool released = false;
+            std::string releaseError;
 #ifdef _WIN32
-        HMODULE handle = reinterpret_cast<HMODULE>(ffiPointerAddress(args[0]));
-        FreeLibrary(handle);
+            HMODULE handle = reinterpret_cast<HMODULE>(address);
+            released = FreeLibrary(handle) != 0;
+            if (!released) {
+                releaseError = "Windows error " + std::to_string(GetLastError());
+            }
 #else
-        void* handle = reinterpret_cast<void*>(ffiPointerAddress(args[0]));
-        dlclose(handle);
+            void* handle = reinterpret_cast<void*>(address);
+            released = dlclose(handle) == 0;
+            if (!released) {
+                const char* error = dlerror();
+                releaseError = error ? error : "unknown dynamic-loader error";
+            }
 #endif
-        return Value();
-    }));
+            ffiFinishLibraryRelease(address, released);
+            if (!released) {
+                interp.runtimeError("os_free_lib: failed to release library handle: " + releaseError, 0, "");
+            }
+            return Value();
+        }));
 
 
     // ── os_get_func ─────────────────────────────────────────────────────────

@@ -1,0 +1,37 @@
+passes = 0
+fails = 0
+task check(name, actual, expected) {
+    when str(actual) == str(expected) {
+        passes = passes + 1
+        out "  [PASS] " + name
+    } other {
+        fails = fails + 1
+        out "  [FAIL] " + name + "  expected [" + str(expected) + "] got [" + str(actual) + "]"
+    }
+}
+
+out "=== FFI resource tracking ==="
+
+baseline = os_ffi_resource_stats()
+ptr = os_alloc(24)
+afterAlloc = os_ffi_resource_stats()
+check("allocation count increases", afterAlloc["allocations"], baseline["allocations"] + 1)
+check("tracked byte total increases", afterAlloc["allocated_bytes"], baseline["allocated_bytes"] + 24)
+check("new callback activity starts at zero", afterAlloc["active_callbacks"], baseline["active_callbacks"])
+os_free(ptr)
+afterFree = os_ffi_resource_stats()
+check("allocation count returns to baseline", afterFree["allocations"], baseline["allocations"])
+check("tracked bytes return to baseline", afterFree["allocated_bytes"], baseline["allocated_bytes"])
+
+task noOpCallback() { }
+callback = os_ffi_create_callback([], "void", noOpCallback)
+afterCallback = os_ffi_resource_stats()
+check("registered callback count increases", afterCallback["callbacks"], baseline["callbacks"] + 1)
+os_ffi_free_callback(callback)
+afterCallbackFree = os_ffi_resource_stats()
+check("callback count returns to baseline", afterCallbackFree["callbacks"], baseline["callbacks"])
+
+out ""
+out "========================================"
+out " passed: " + str(passes) + "   failed: " + str(fails)
+out "========================================"

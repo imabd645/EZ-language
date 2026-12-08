@@ -1904,6 +1904,31 @@ handle = os_load_lib("user32.dll")
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
+### os_free_lib
+
+**Signature**: `os_free_lib(handle: pointer | integer) -> nil`
+
+**Return**: Releases one library reference created by `os_load_lib`
+
+**Errors**: Reports a runtime error for an untracked or already-released handle,
+or when the operating-system loader fails to release it.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/FFI/FFICall.cpp`
+
+### os_ffi_resource_stats
+
+**Signature**: `os_ffi_resource_stats() -> dictionary`
+
+**Return**: Snapshot with `allocations`, `allocated_bytes`, `libraries`,
+`library_references`, `callbacks`, and `active_callbacks` integer fields.
+Counts include only resources created and tracked by the FFI APIs.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/FFI/FFI.cpp`
+
 ### os_get_func
 
 **Signature**: `os_get_func(handle: pointer | integer, name: string) -> integer`

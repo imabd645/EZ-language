@@ -25,6 +25,20 @@ static std::unordered_map<void*, CallbackClosure*> g_callbacks;
 static std::unordered_map<void*, CallbackClosure*> g_callbacksByData;
 static std::mutex g_callbacksMutex;
 
+void ffiGetCallbackStats(size_t& callbackCount, size_t& activeCallCount) {
+    std::lock_guard<std::mutex> lock(g_callbacksMutex);
+    callbackCount = g_callbacks.size();
+    activeCallCount = 0;
+    for (const auto& callback : g_callbacks) {
+        if (callback.second->activeCalls >
+            std::numeric_limits<size_t>::max() - activeCallCount) {
+            activeCallCount = std::numeric_limits<size_t>::max();
+            break;
+        }
+        activeCallCount += callback.second->activeCalls;
+    }
+}
+
 // Capture the main thread ID when the application loads this translation unit
 static std::thread::id g_mainThreadId = std::this_thread::get_id();
 

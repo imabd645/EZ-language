@@ -25,6 +25,7 @@ task check(name, actual, expected) {
 
 out "=== FFI return types & argument marshalling ==="
 
+resourcesBeforeLoad = os_ffi_resource_stats()
 lib = os_load_lib("winsqlite3.dll")
 when lib == 0 or type(lib) == "nil" {
     lib = os_load_lib("libsqlite3.so.0")
@@ -39,6 +40,9 @@ when lib == 0 or type(lib) == "nil" {
     lib = os_load_lib("sqlite3.dll")
 }
 check("sqlite3 / winsqlite3 library loads", lib != 0, true)
+resourcesAfterLoad = os_ffi_resource_stats()
+check("loaded library reference is tracked",
+      resourcesAfterLoad["library_references"], resourcesBeforeLoad["library_references"] + 1)
 
 f_open      = os_get_func(lib, "sqlite3_open_v2")
 f_prepare   = os_get_func(lib, "sqlite3_prepare_v2")
@@ -208,6 +212,17 @@ try {
 check("array call argument-count mismatch is rejected", rejected, true)
 
 os_call(f_close, "int", db)
+os_free_lib(lib)
+resourcesAfterFree = os_ffi_resource_stats()
+check("library reference is released",
+      resourcesAfterFree["library_references"], resourcesBeforeLoad["library_references"])
+releaseRejected = false
+try {
+    os_free_lib(lib)
+} catch (e) {
+    releaseRejected = true
+}
+check("double library release is rejected", releaseRejected, true)
 
 out ""
 out "========================================"

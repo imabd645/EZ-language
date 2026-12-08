@@ -64,6 +64,12 @@
 // by native code are untracked and therefore unchecked -- see ffiBoundsCheck.
 void ffiTrackAlloc(uintptr_t addr, size_t size);
 bool ffiUntrackAlloc(uintptr_t addr);
+void ffiGetAllocationStats(size_t& allocationCount, size_t& allocatedBytes);
+void ffiTrackLibrary(uintptr_t handle);
+bool ffiBeginLibraryRelease(uintptr_t handle);
+void ffiFinishLibraryRelease(uintptr_t handle, bool released);
+void ffiGetLibraryStats(size_t& libraryCount, size_t& referenceCount);
+void ffiGetCallbackStats(size_t& callbackCount, size_t& activeCallCount);
 bool ffiBoundsCheck(RuntimeContext& interp, uintptr_t base, size_t offset, size_t accessSize);
 
 inline bool ffiIsPointerValue(const Value& value) {

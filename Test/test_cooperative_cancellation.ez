@@ -1,6 +1,8 @@
 # cancel() must stop a running VM at a dispatch boundary and unwind through
 # finally before the worker continues executing EZ code.
 cancelTicks = 0
+cleanupStarted = false
+releaseCleanup = false
 cleanupDone = false
 
 task cancellationWorker() {
@@ -9,6 +11,10 @@ task cancellationWorker() {
             cancelTicks = cancelTicks + 1
         }
     } finally {
+        cleanupStarted = true
+        while !releaseCleanup {
+            wait(1)
+        }
         cleanupDone = true
     }
 }
@@ -21,6 +27,21 @@ when cancelTicks == 0 {
 }
 
 cancel(future)
+cleanupWaits = 0
+while !cleanupStarted && cleanupWaits < 1000 {
+    wait(1)
+    cleanupWaits = cleanupWaits + 1
+}
+when !cleanupStarted {
+    out "FAIL: cancellation did not enter finally cleanup"
+    exit(1)
+}
+when isDone(future) {
+    out "FAIL: task future became ready before cleanup finished"
+    exit(1)
+}
+releaseCleanup = true
+
 caughtCancellation = false
 try {
     await(future)
@@ -28,15 +49,12 @@ try {
     caughtCancellation = true
 }
 
-# cancel() marks the Future ready immediately; give the worker time to observe
-# the request and unwind so this also verifies execution has actually stopped.
-wait(20)
 when !caughtCancellation {
     out "FAIL: await did not report cancellation"
     exit(1)
 }
 when !cleanupDone {
-    out "FAIL: cancellation skipped finally cleanup"
+    out "FAIL: await returned before cancellation cleanup finished"
     exit(1)
 }
 

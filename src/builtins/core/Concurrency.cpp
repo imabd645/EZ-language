@@ -360,10 +360,12 @@ void registerConcurrencyBuiltins(RuntimeContext& interp) {
             for (auto& a : fnArgs) closedArgs.push_back(closeUpvals(a));
 
             auto ezFut = std::make_shared<EZFuture>();
+            ezFut->deferCancellationUntilTaskExit();
 
             if (!isDaemon) {
                 EventLoop::instance().retain();
             }
+            globalEnv->enableGlobalSlotSynchronization();
             CycleCollector::markMultiThreaded();
             std::thread([ezFut, globalEnv, closedFunc, closedArgs, isDaemon]() {
                 bool   signalResult = false;

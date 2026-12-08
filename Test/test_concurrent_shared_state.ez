@@ -1,11 +1,12 @@
 # Phase 4: verify shared global + container access is thread-safe.
 #
 # spawn() shares globalEnv (global slots) and shared_ptr containers across
-# detached worker threads. The runtime synchronises all of this: global slots
-# via slotMutex, the Environment map via its mutex, and EZArray/EZDictionary via
-# their own per-object shared_mutex. This test stresses that: several workers
-# concurrently mutate a shared global counter and a shared global array under a
-# mutex, and we assert there are no lost updates or container corruption.
+# detached worker threads. Once concurrent VMs are launched, the runtime
+# synchronises global slots via slotMutex, the Environment map via its mutex,
+# and EZArray/EZDictionary via their own per-object shared_mutex. This test
+# stresses that: several workers concurrently mutate a shared global counter
+# and a shared global array under a mutex, and we assert there are no lost
+# updates or container corruption.
 #
 # NOTE: `total`/`shared` are GLOBALS (resolved as shared global slots), not
 # captured locals -- so unlike a captured upvalue they are genuinely shared

@@ -42,6 +42,8 @@ struct EZFuture {
     bool     hasError;
     std::string errorMsg;
     std::atomic<bool> cancellationRequested{false};
+    bool     deferCancellationUntilWorkerExit = false;
+    bool     cancellationPending = false;
     std::vector<std::function<void()>> onReady;
 
     EZFuture()
@@ -71,6 +73,10 @@ struct EZFuture {
     void set(const Value& val);
 
     void setError(const std::string& msg);
+    void deferCancellationUntilTaskExit() {
+        std::lock_guard<std::mutex> lock(mtx);
+        deferCancellationUntilWorkerExit = true;
+    }
     bool isError() const {
         std::lock_guard<std::mutex> lock(mtx);
         return hasError;
@@ -80,27 +86,31 @@ struct EZFuture {
         return errorMsg;
     }
 
-    // Mark the future cancelled and request that an attached VM unwind at its
-    // next instruction dispatch. The VM consumes the request exactly once so
-    // a language-level catch can handle cancellation and run its cleanup.
+    // Request cancellation from an attached VM. Its future is completed only
+    // after the VM has unwound; non-VM operations still become ready at once.
     void cancel() {
         std::vector<std::function<void()>> callbacks;
         bool didCancel = false;
+        bool deferCompletion = false;
         {
             std::lock_guard<std::mutex> lock(mtx);
-            if (!result && !hasError) {
+            if (!result && !hasError && !cancellationPending) {
+                cancellationPending = true;
                 cancellationRequested.store(true, std::memory_order_release);
-                hasError = true;
-                errorMsg = "Cancelled";
+                deferCompletion = deferCancellationUntilWorkerExit;
+                if (!deferCompletion) {
+                    hasError = true;
+                    errorMsg = "Cancelled";
 #ifndef _WIN32
-                ready = true;
+                    ready = true;
 #endif
-                callbacks = std::move(onReady);
-                onReady.clear();
+                    callbacks = std::move(onReady);
+                    onReady.clear();
+                }
                 didCancel = true;
             }
         }
-        if (!didCancel) return;
+        if (!didCancel || deferCompletion) return;
 #ifdef _WIN32
         SetEvent(hEvent);
 #else
@@ -191,7 +201,7 @@ void EZFuture::setError(const std::string& msg) {
         std::lock_guard<std::mutex> lock(mtx);
         if (!result && !hasError) {
             hasError = true;
-            errorMsg = msg;
+            errorMsg = cancellationPending ? "Cancelled" : msg;
 #ifndef _WIN32
             ready = true;
 #endif

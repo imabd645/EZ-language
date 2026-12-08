@@ -1,0 +1,32 @@
+out "Testing the removed @persist diagnostic..."
+
+removedMessage = ""
+try {
+    @persist("legacy.db")
+    model LegacyPersisted {}
+} catch e {
+    removedMessage = str(e)
+}
+
+when !contains(removedMessage, "removed in EZ 5.5.0") {
+    out "FAIL: @persist did not explain that it was removed"
+    exit(1)
+}
+
+# A user-defined decorator with the same name can still replace the diagnostic
+# stub, preserving the existing custom-decorator behavior.
+task persist(fn) {
+    give fn
+}
+
+@persist
+task customPersistDecorator() {
+    give "custom decorator works"
+}
+
+when customPersistDecorator() != "custom decorator works" {
+    out "FAIL: user-defined @persist decorator was not honored"
+    exit(1)
+}
+
+out "PASS: removed @persist diagnostic and user override"

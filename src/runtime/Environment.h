@@ -7,6 +7,7 @@
 #include <deque>
 #include <stdexcept>
 #include <shared_mutex>
+#include <atomic>
 #include "runtime/Value.h"
 
 class RuntimeError : public std::runtime_error {
@@ -35,6 +36,14 @@ public:
     std::vector<Value> globalSlots;
     std::vector<std::string> globalSlotNames;
     mutable std::shared_mutex slotMutex;
+    std::atomic<bool> globalSlotsNeedSynchronization{false};
+
+    // Must be enabled before another VM can access this environment from a
+    // concurrent thread. Runtime thread/task launch paths call this before
+    // starting or scheduling that work.
+    void enableGlobalSlotSynchronization() noexcept {
+        globalSlotsNeedSynchronization.store(true, std::memory_order_release);
+    }
 
     // Shared Caches for the entire process (across all async VMs)
     std::unordered_map<void*, std::shared_ptr<struct BytecodeFunction>> compiledFunctionCache; // Key is EZFunction*

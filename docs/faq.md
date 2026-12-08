@@ -70,7 +70,8 @@ See [standard-library.md](standard-library.md).
 No `db_*` builtins exist in the C++ runtime, and SQLite is no longer linked
 into the interpreter. SQLite access is available through the EZ `lib/sqlite`
 and `lib/db` modules, which use FFI to load a platform SQLite shared library.
-The former `@persist` decorator has been removed.
+The former `@persist` decorator has been removed; legacy uses report that it
+was removed in EZ 5.5.0. Persistence must be implemented explicitly.
 
 ### How do I handle errors?
 `try`/`catch`/`finally`, with typed catches (`catch (TypeName e)`) for

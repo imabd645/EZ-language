@@ -79,7 +79,8 @@ from the v5.4.0 tag through the v5.5.0 release commit.
 - Enforced strict module-scope name resolution and fixed latent library
   references that depended on unresolved names.
 - Kept local slots on the VM stack so `POP` no longer clears live locals.
-- Synchronized access to shared global slots across VM instances.
+- Enabled synchronized shared-global-slot access when concurrent VMs are
+  started, while retaining an unlocked fast path before concurrency begins.
 - Fixed inherited model constructors and nil default fields.
 - Improved type validation for variable declarations and struct defaults.
 - Fixed type-checker handling of linked-list-shaped types and arity checking
@@ -126,7 +127,14 @@ from the v5.4.0 tag through the v5.5.0 release commit.
 
 - **Removed the built-in `@persist` model decorator.** Existing uses of
   `@persist(...)` and the generated `Model.load()` persistence method must be
-  replaced with explicit persistence code.
+  replaced with explicit persistence code. Legacy uses now report that the
+  decorator was removed in EZ 5.5.0.
+- **Truthiness changed.** Integer `0`, float `0.0`, and the empty string `""`
+  are now falsy; code that relied on their former truthy behavior must use
+  explicit comparisons.
+- **Module-scope name resolution is stricter.** Unresolved names in module
+  scope that previously passed compilation are now rejected; declare or import
+  those names explicitly.
 - **Removed SQLite from the interpreter's direct CMake link dependencies.**
   This does not remove SQLite support from EZ programs: the `lib/sqlite`
   module remains and loads a platform SQLite library through FFI; the `lib/db`

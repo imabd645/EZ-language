@@ -34,6 +34,14 @@ void registerCoreBuiltins(RuntimeContext& interp) {
     // scriptName — the path the script was invoked as, for usage messages.
     interp.defineGlobal("scriptName", Value(g_scriptName));
 
+    interp.defineGlobal("persist", Value::makeNativeFunction("persist", -1,
+        [](RuntimeContext& interp, const std::vector<Value>&) -> Value {
+            interp.runtimeError(
+                "@persist was removed in EZ 5.5.0; use explicit persistence code instead.",
+                0, "");
+            return Value();
+        }));
+
     interp.defineGlobal("panic", Value::makeNativeFunction("panic", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             interp.runtimeError(args[0].toString(), 0, "");

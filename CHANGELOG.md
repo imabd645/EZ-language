@@ -8,6 +8,11 @@ Until then, minor versions may include breaking changes.
 
 ## [Unreleased]
 
+## [5.5.1] - 2026-12-08
+
+See the [v5.5.1 release notes](docs/release-notes-v5.5.1.md) for the fixes,
+performance improvements, and compatibility notes.
+
 ## [5.5.0] - 2026-12-08
 
 See the [v5.5.0 release notes](docs/release-notes-v5.5.0.md) for the complete
@@ -50,7 +55,8 @@ Pre-4.0 history predates this changelog and is not fully itemized here. Highligh
 
 For full commit-level detail on any version, see the [commit history](https://github.com/imabd645/EZ-language/commits/main).
 
-[Unreleased]: https://github.com/imabd645/EZ-language/compare/v5.5.0...main
+[Unreleased]: https://github.com/imabd645/EZ-language/compare/v5.5.1...main
+[5.5.1]: https://github.com/imabd645/EZ-language/compare/v5.5.0...v5.5.1
 [5.5.0]: https://github.com/imabd645/EZ-language/compare/v5.4.0...v5.5.0
 [5.4.0]: https://github.com/imabd645/EZ-language/compare/v5.3.0...v5.4.0
 [5.3.0]: https://github.com/imabd645/EZ-language/releases/tag/v5.3.0

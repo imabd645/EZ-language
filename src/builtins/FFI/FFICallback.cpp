@@ -137,6 +137,7 @@ void registerFFICallback(RuntimeContext& interp) {
     interp.defineGlobal("os_ffi_create_callback", Value::makeNativeFunction("os_ffi_create_callback", 3,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!args[0].isArray()) { interp.runtimeError("arg 0 must be array of strings", 0, ""); return Value(); }
+            interp.getGlobalEnv()->enableGlobalSlotSynchronization();
             std::vector<std::string> sigTypes;
             for (auto& v : args[0].asArray().getElementsCopy()) sigTypes.push_back(v.toString());
             std::string retType = args[1].toString();

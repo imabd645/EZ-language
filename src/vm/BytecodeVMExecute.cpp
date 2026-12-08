@@ -464,13 +464,17 @@ void BytecodeVM::run(size_t targetFrameCount) {
                 CASE_CODE(LOAD_GLOBAL_SLOT) {
                     {
                         uint16_t slot = READ_SHORT();
-                        {
+                        if (globalEnv->globalSlotsNeedSynchronization.load(std::memory_order_acquire)) {
                             std::shared_lock<std::shared_mutex> lock(globalEnv->slotMutex);
                             if (__builtin_expect(slot < globalEnv->globalSlots.size(), 1)) {
                                 *stackTop++ = globalEnv->globalSlots[slot];
                             } else {
                                 *stackTop++ = Value();
                             }
+                        } else if (__builtin_expect(slot < globalEnv->globalSlots.size(), 1)) {
+                            *stackTop++ = globalEnv->globalSlots[slot];
+                        } else {
+                            *stackTop++ = Value();
                         }
                     }
                     DISPATCH();
@@ -479,8 +483,12 @@ void BytecodeVM::run(size_t targetFrameCount) {
                 CASE_CODE(STORE_GLOBAL_SLOT) {
                     {
                         uint16_t slot = READ_SHORT();
-                        std::unique_lock<std::shared_mutex> lock(globalEnv->slotMutex);
-                        if (__builtin_expect(slot < globalEnv->globalSlots.size(), 1)) {
+                        if (globalEnv->globalSlotsNeedSynchronization.load(std::memory_order_acquire)) {
+                            std::unique_lock<std::shared_mutex> lock(globalEnv->slotMutex);
+                            if (__builtin_expect(slot < globalEnv->globalSlots.size(), 1)) {
+                                globalEnv->globalSlots[slot] = *(stackTop - 1);
+                            }
+                        } else if (__builtin_expect(slot < globalEnv->globalSlots.size(), 1)) {
                             globalEnv->globalSlots[slot] = *(stackTop - 1);
                         }
                     }
@@ -2483,8 +2491,9 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                         *(stackTop - 1) = fut->get();
                                     }
                                 } else {
-                                this->isYielded = true;
-                                this->stackTop = stackTop;
+                                    this->isYielded = true;
+                                    this->stackTop = stackTop;
+                                    globalEnv->enableGlobalSlotSynchronization();
                                 
                                 std::shared_ptr<BytecodeVM> sharedVM = this->shared_from_this();
 
@@ -3001,8 +3010,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                     Value dst;
                     bool validSlot = false;
                     bool primitiveHandled = false;
-                    {
-                        std::unique_lock<std::shared_mutex> lock(globalEnv->slotMutex);
+                    auto updateSlot = [&]() {
                         if (__builtin_expect(globalSlot < globalEnv->globalSlots.size(), 1)) {
                             validSlot = true;
                             Value& slotValue = globalEnv->globalSlots[globalSlot];
@@ -3028,7 +3036,22 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 dst = slotValue;
                             }
                         }
+                    };
+                    if (globalEnv->globalSlotsNeedSynchronization.load(std::memory_order_acquire)) {
+                        std::unique_lock<std::shared_mutex> lock(globalEnv->slotMutex);
+                        updateSlot();
+                    } else {
+                        updateSlot();
                     }
+                    auto storeGlobalSlot = [&](const Value& value) {
+                        if (globalEnv->globalSlotsNeedSynchronization.load(std::memory_order_acquire)) {
+                            std::unique_lock<std::shared_mutex> lock(globalEnv->slotMutex);
+                            if (globalSlot < globalEnv->globalSlots.size())
+                                globalEnv->globalSlots[globalSlot] = value;
+                        } else if (globalSlot < globalEnv->globalSlots.size()) {
+                            globalEnv->globalSlots[globalSlot] = value;
+                        }
+                    };
                     if (validSlot && !primitiveHandled) {
                         if (dst.isInstance()) {
                             // Same gap as ADD_LOCAL_LOCAL, for the equally common
@@ -3050,9 +3073,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 Value result = callFunction(bound, {src});
                                 LOAD_FRAME();
                                 stackTop = this->stackTop;
-                                std::unique_lock<std::shared_mutex> lock(globalEnv->slotMutex);
-                                if (globalSlot < globalEnv->globalSlots.size())
-                                    globalEnv->globalSlots[globalSlot] = result;
+                                storeGlobalSlot(result);
                             } else {
                                 *stackTop++ = dst;
                                 *stackTop++ = src;
@@ -3061,9 +3082,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 if (__builtin_expect(!running, 0)) { RAISE_FAULT(); }
                                 LOAD_FRAME();
                                 Value result = *(--stackTop);
-                                std::unique_lock<std::shared_mutex> lock(globalEnv->slotMutex);
-                                if (globalSlot < globalEnv->globalSlots.size())
-                                    globalEnv->globalSlots[globalSlot] = result;
+                                storeGlobalSlot(result);
                             }
                         } else {
                             *stackTop++ = dst;
@@ -3073,9 +3092,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             if (__builtin_expect(!running, 0)) { RAISE_FAULT(); }
                             LOAD_FRAME();
                             Value result = *(--stackTop);
-                            std::unique_lock<std::shared_mutex> lock(globalEnv->slotMutex);
-                            if (globalSlot < globalEnv->globalSlots.size())
-                                globalEnv->globalSlots[globalSlot] = result;
+                            storeGlobalSlot(result);
                         }
                     }
                     DISPATCH();
@@ -3547,6 +3564,7 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
         
         if (bcFunc->isAsync && !bypassAsyncCheck) {
             auto ezFut = std::make_shared<EZFuture>();
+            ezFut->deferCancellationUntilTaskExit();
             
             // Extract arguments
             std::vector<Value> closedArgs;
@@ -3559,6 +3577,7 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
             Value closedFunc = callee;
             bool shouldTrace = this->traceExecution;
             
+            globalEnv->enableGlobalSlotSynchronization();
             EventLoop::instance().pushTask([ezFut, globalEnv, closedFunc, closedArgs, shouldTrace]() {
                 try {
                     auto taskVM = std::make_shared<BytecodeVM>(globalEnv, 8192);

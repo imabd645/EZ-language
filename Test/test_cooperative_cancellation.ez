@@ -28,7 +28,7 @@ when cancelTicks == 0 {
 
 cancel(future)
 cleanupWaits = 0
-while !cleanupStarted && cleanupWaits < 1000 {
+while !cleanupStarted and cleanupWaits < 1000 {
     wait(1)
     cleanupWaits = cleanupWaits + 1
 }

@@ -61,6 +61,9 @@ build\ez.exe
 build\lib\
 ```
 
+The CMake configure step embeds `BUILTINS.md` into the executable for `ez doc`;
+changing the catalog triggers CMake to regenerate the embedded data.
+
 `build.bat` is retained as a compatibility entry point; it no longer
 duplicates a separate g++ source list.
 

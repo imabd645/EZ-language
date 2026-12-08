@@ -1,5 +1,6 @@
 #include "cli/CLI.h"
 #include "cli/Version.h"
+#include "BuiltinDocs.h"
 #include "testing/TestRunner.h"
 #include "builtins/Builtins.h"
 #include <iostream>
@@ -11,6 +12,7 @@
 #include <cstdlib>
 #include <csignal>
 #include <algorithm>
+#include <cctype>
 #include "runtime/Value.h"
 #include "gc/CycleCollector.h"
 #include "eventloop/EventLoop.h"
@@ -775,6 +777,10 @@ Build:
       --dll-path <dir>        Search <dir> for libraries (repeatable)
   ez permissions <file.ez>    List the capabilities a script requires
 
+Documentation:
+  ez doc <builtin>            Show embedded documentation for a builtin
+  ez doc --list               List documented builtins and API entries
+
 Packages:
   ez install [pkg[@range]...] Install packages, or all from package.ez
   ez uninstall <pkg>          Remove a package
@@ -815,7 +821,19 @@ Sandbox:
 }
 
 static void showCommandHelp(const std::string& command) {
-    if (command == "install" || command == "i" || command == "add") {
+    if (command == "doc") {
+        std::cout << "Usage: ez doc <builtin> | ez doc --list\n"
+                     "Show embedded builtin documentation, or list documented entries.\n";
+    } else if (command == "builtins" || command == "builtin") {
+        std::cout << "Usage: ez help builtins\n"
+                     "List builtin documentation entries. Use 'ez doc <name>' to read one.\n";
+        showBuiltinDocList();
+    } else if (command == "help") {
+        std::cout << "Usage: ez help [command]\n"
+                     "Show general help or usage for a command. Use 'ez help doc' for API docs.\n";
+    } else if (command == "version" || command == "--version" || command == "-v") {
+        std::cout << "Usage: ez --version\nPrint the interpreter version.\n";
+    } else if (command == "install" || command == "i" || command == "add") {
         std::cout << "Usage: ez install [--force] [pkg[@range]...]\n"
                      "Install package(s), or packages declared in package.ez.\n"
                      "Options: --force, -f   Replace an existing installation\n";
@@ -842,9 +860,102 @@ static void showCommandHelp(const std::string& command) {
     } else if (command == "init") {
         std::cout << "Usage: ez init <name>\n"
                      "Create a package skeleton in the current directory.\n";
-    } else {
+    } else if (command == "watch" || command == "--watch" || command == "-w") {
+        std::cout << "Usage: ez watch <script.ez> [args...]\n"
+                     "Run a script and restart it when the source file changes.\n";
+    } else if (command == "-c" || command == "--eval" || command == "-e") {
+        std::cout << "Usage: ez -c <code> [args...]\n"
+                     "Run source code directly from the command line.\n";
+    } else if (command == "list" || command == "ls") {
+        std::cout << "Usage: ez list\nList installed packages.\n";
+    } else if (command == "publish") {
+        std::cout << "Usage: ez publish\nPublish the package in the current directory.\n";
+    } else if (command == "yank" || command == "unyank") {
+        std::cout << "Usage: ez " << command << " <package>@<version>\n"
+                     "Mark a published package version as yanked or restore it.\n";
+    } else if (command == "login") {
+        std::cout << "Usage: ez login\nAuthenticate with the package registry.\n";
+    } else if (command == "register" || command == "signup") {
+        std::cout << "Usage: ez register\nCreate a package-registry account.\n";
+    } else if (command == "logout") {
+        std::cout << "Usage: ez logout\nRemove saved package-registry credentials.\n";
+    } else if (command == "whoami") {
+        std::cout << "Usage: ez whoami\nShow the authenticated registry user.\n";
+    } else if (command == "config") {
+        std::cout << "Usage: ez config registry [url]\nShow or set the package registry URL.\n";
+    } else if (!showBuiltinDoc(command)) {
         showHelp();
     }
+}
+
+struct BuiltinDocSection {
+    std::string name;
+    std::string text;
+};
+
+static std::string trimDocHeading(std::string value) {
+    const auto notSpace = [](unsigned char ch) { return !std::isspace(ch); };
+    auto first = std::find_if(value.begin(), value.end(), notSpace);
+    auto last = std::find_if(value.rbegin(), value.rend(), notSpace).base();
+    if (first >= last) return {};
+    return std::string(first, last);
+}
+
+static const std::vector<BuiltinDocSection>& builtinDocSections() {
+    static const std::vector<BuiltinDocSection> sections = [] {
+        std::vector<BuiltinDocSection> result;
+        std::istringstream input(EZ_BUILTINS_DOC);
+        std::string line;
+        std::string currentName;
+        std::ostringstream currentText;
+        auto finishSection = [&] {
+            if (!currentName.empty()) {
+                result.push_back({currentName, currentText.str()});
+                currentName.clear();
+                currentText.str(std::string());
+                currentText.clear();
+            }
+        };
+
+        while (std::getline(input, line)) {
+            if (line.rfind("### ", 0) == 0) {
+                finishSection();
+                currentName = trimDocHeading(line.substr(4));
+                currentText << line << '\n';
+            } else if (line.rfind("## ", 0) == 0) {
+                finishSection();
+            } else if (!currentName.empty()) {
+                currentText << line << '\n';
+            }
+        }
+        finishSection();
+        return result;
+    }();
+    return sections;
+}
+
+void showBuiltinDocList() {
+    const auto& sections = builtinDocSections();
+    std::cout << "Documented builtin/API entries (" << sections.size() << "):\n";
+    for (const auto& section : sections) {
+        std::cout << "  " << section.name << '\n';
+    }
+}
+
+bool showBuiltinDoc(const std::string& name) {
+    std::string normalizedName = name;
+    std::transform(normalizedName.begin(), normalizedName.end(), normalizedName.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    for (const auto& section : builtinDocSections()) {
+        std::string normalizedSection = section.name;
+        std::transform(normalizedSection.begin(), normalizedSection.end(), normalizedSection.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (normalizedSection == normalizedName) {
+            std::cout << section.text;
+            return true;
+        }
+    }
+    return false;
 }
 
 static size_t editDistance(const std::string& a, const std::string& b) {
@@ -865,7 +976,7 @@ static size_t editDistance(const std::string& a, const std::string& b) {
 
 static std::string closestCommand(const std::string& unknown) {
     static const std::vector<std::string> commands = {
-        "bundle", "config", "help", "info", "init", "install", "list",
+        "bundle", "config", "doc", "help", "info", "init", "install", "list",
         "login", "logout", "permissions", "publish", "register", "search",
         "test", "uninstall", "unyank", "version", "whoami", "yank"
     };
@@ -1029,10 +1140,38 @@ int cli_main(int argc, char* argv[]) {
             return 0;
         }
 
+        if (cmd == "doc") {
+            if (firstCommandArg >= argc) {
+                std::cerr << "Usage: ez doc <builtin> | ez doc --list\n";
+                return 2;
+            }
+            const std::string docTarget = argv[firstCommandArg];
+            if (firstCommandArg + 1 < argc) {
+                std::cerr << "Unexpected extra argument: " << argv[firstCommandArg + 1] << "\n"
+                          << "Usage: ez doc <builtin> | ez doc --list\n";
+                return 2;
+            }
+            if (docTarget == "--help" || docTarget == "-h") {
+                showCommandHelp("doc");
+                return 0;
+            }
+            if (docTarget == "--list" || docTarget == "-l") {
+                showBuiltinDocList();
+                return 0;
+            }
+            if (showBuiltinDoc(docTarget)) return 0;
+            std::cerr << "No builtin documentation found for '" << docTarget
+                      << "'. Run 'ez doc --list' to see documented entries.\n";
+            return 1;
+        }
+
         static const std::unordered_set<std::string> helpableCommands = {
             "install", "i", "add", "uninstall", "remove", "rm", "search",
             "info", "show", "bundle", "permissions", "perm", "test",
-            "--test", "init"
+            "--test", "init", "doc", "watch",
+            "--watch", "-w", "-c", "--eval", "-e", "version", "--version",
+            "-v", "list", "ls", "publish", "yank", "unyank", "login",
+            "register", "signup", "logout", "whoami", "config", "help"
         };
         if (helpableCommands.count(cmd) && firstCommandArg < argc &&
             (std::string(argv[firstCommandArg]) == "--help" ||

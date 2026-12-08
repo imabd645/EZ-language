@@ -141,6 +141,8 @@ ez -c "out 1+1"  # run inline code directly
 ez --watch hello.ez  # run script in watch mode (auto-reloads on save)
 ez --trace hello.ez   # run with bytecode execution tracing
 ez               # start the REPL
+ez doc os_alloc  # show builtin documentation
+ez doc --list    # list documented builtins and APIs
 ```
 
 ---
@@ -1558,6 +1560,12 @@ CLI summary (`ez --help`):
 | `ez bundle <file.ez> [out.exe] [options]` | Create a standalone executable |
 | `ez permissions <file.ez>` | List capabilities requested by a script |
 | `ez help [command]` / `ez --help` | Show general or command-specific help |
+| `ez doc <builtin>` / `ez doc --list` | Read embedded builtin documentation |
+
+The builtin catalog from [`BUILTINS.md`](BUILTINS.md) is embedded during the
+CMake build, so `ez doc` works without a separate documentation file. In the
+REPL, use `:doc <builtin>` or `:doc --list`. `ez help <builtin>` also opens a
+builtin's documentation; `ez help builtins` lists all documented entries.
 
 ---
 

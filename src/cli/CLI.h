@@ -12,6 +12,8 @@ void compileFileToEzc(const std::string& path);
 void dumpFileToEzasm(const std::string& path);
 void showHelp();
 void showVersion();
+bool showBuiltinDoc(const std::string& name);
+void showBuiltinDocList();
 // How `ez bundle` treats native libraries loaded through os_load_lib.
 //   dynamic (default)  nothing is embedded; the exe finds its DLLs at run time
 //                      (EZ_DLL_PATH, baked --dll-path dirs, next to the exe,

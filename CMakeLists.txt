@@ -5,6 +5,19 @@ include(CTest)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
+# Embed the builtin catalog so `ez doc` works from an installed executable
+# without depending on the caller's working directory or a separate data file.
+set(EZ_BUILTINS_DOC_FILE "${CMAKE_SOURCE_DIR}/BUILTINS.md")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${EZ_BUILTINS_DOC_FILE}")
+file(READ "${EZ_BUILTINS_DOC_FILE}" EZ_BUILTINS_DOC)
+string(SHA256 EZ_BUILTINS_DOC_HASH "${EZ_BUILTINS_DOC}")
+string(SUBSTRING "${EZ_BUILTINS_DOC_HASH}" 0 14 EZ_BUILTINS_DOC_HASH_SHORT)
+set(EZ_BUILTINS_DOC_DELIMITER "EZ${EZ_BUILTINS_DOC_HASH_SHORT}")
+set(EZ_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${EZ_GENERATED_INCLUDE_DIR}")
+file(WRITE "${EZ_GENERATED_INCLUDE_DIR}/BuiltinDocs.h"
+    "#pragma once\ninline constexpr char EZ_BUILTINS_DOC[] = R\"${EZ_BUILTINS_DOC_DELIMITER}(${EZ_BUILTINS_DOC})${EZ_BUILTINS_DOC_DELIMITER}\";\n")
+
 # Optimization flags.
 #
 # -flto and -fomit-frame-pointer were REMOVED, and -fasynchronous-unwind-tables
@@ -166,6 +179,7 @@ set(SOURCES
 
 # Create the executable
 add_executable(ez ${SOURCES})
+target_include_directories(ez PRIVATE "${EZ_GENERATED_INCLUDE_DIR}")
 
 if(WIN32)
     # Static linking flags
@@ -236,6 +250,10 @@ if(BUILD_TESTING)
 
     add_cli_smoke_test(cli_help help)
     add_cli_smoke_test(cli_command_help command_help)
+    add_cli_smoke_test(cli_builtin_doc doc)
+    add_cli_smoke_test(cli_help_builtin_doc help_builtin)
+    add_cli_smoke_test(cli_builtin_doc_list doc_list)
+    add_cli_smoke_test(cli_unknown_builtin_doc unknown_doc)
     add_cli_smoke_test(cli_global_options_before_command shifted_arguments)
     add_cli_smoke_test(cli_test_command_global_options shifted_test)
     add_cli_smoke_test(cli_unknown_option unknown_option)

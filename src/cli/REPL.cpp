@@ -423,7 +423,7 @@ void runRepl(bool traceExecution) {
         "task", "give", "out", "when", "other", "while", "repeat", "get",
         "in", "use", "export", "model", "struct", "enum", "try", "catch",
         "throw", "finally", "true", "false", "nil", "and", "or", "not",
-        ":help", ":quit", ":clear", ":reset", "help", "exit", "quit"
+        ":help", ":doc", ":quit", ":clear", ":reset", "help", "exit", "quit"
     };
 
     while (true) {
@@ -459,10 +459,29 @@ void runRepl(bool traceExecution) {
         if (!continuing && (line == ":help" || line == "help")) {
             std::cout << "EZ REPL commands:\n"
                          "  :help   Show this help\n"
+                         "  :doc    Show embedded documentation (:doc <builtin> or :doc --list)\n"
                          "  :clear  Clear the terminal screen\n"
                          "  :reset  Reset variables and runtime state\n"
                          "  :quit   Exit the REPL (also: exit, quit, Ctrl+D)\n"
                          "Use ez --help for command-line usage.\n";
+            continue;
+        }
+        if (!continuing && line.rfind(":doc", 0) == 0 &&
+            (line.size() == 4 || std::isspace(static_cast<unsigned char>(line[4])))) {
+            std::istringstream docCommand(line.substr(4));
+            std::string target;
+            std::string extra;
+            docCommand >> target;
+            docCommand >> extra;
+            if (target.empty()) {
+                std::cout << "Usage: :doc <builtin> | :doc --list\n";
+            } else if (!extra.empty()) {
+                std::cout << "Usage: :doc <builtin> | :doc --list\n";
+            } else if (target == "--list" || target == "-l") {
+                showBuiltinDocList();
+            } else if (!showBuiltinDoc(target)) {
+                std::cout << "Use :doc --list to see documented entries.\n";
+            }
             continue;
         }
         if (!continuing && line == ":clear") {

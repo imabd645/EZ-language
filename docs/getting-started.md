@@ -90,6 +90,8 @@ than a build failure, since GUI registration is compiled out.
 ez --help             # show usage
 ez hello.ez           # run a script
 ez --trace hello.ez   # run with bytecode execution tracing
+ez doc os_alloc       # show documentation for a builtin
+ez doc --list         # list documented builtins and APIs
 ez                    # start the REPL
 ```
 
@@ -186,6 +188,12 @@ completion.
 | `ez bundle <file.ez> [out.exe] [options]` | Create a standalone executable |
 | `ez permissions <file.ez>` | List capabilities requested by a script |
 | `ez help [command]` / `ez --help` | Show general or command-specific help |
+| `ez doc <builtin>` / `ez doc --list` | Read embedded builtin documentation |
+
+Inside the REPL, use `:doc <builtin>` or `:doc --list`. The builtin catalog is
+embedded in the interpreter from [`BUILTINS.md`](../BUILTINS.md) at build time.
+You can also use `ez help <builtin>` to display an entry, or `ez help builtins`
+to list them.
 
 ### Bundling a standalone executable
 

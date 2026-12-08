@@ -1447,11 +1447,18 @@ exists = hasattr(myDict, "name")
 
 ## FFI Builtins
 
+FFI APIs that accept pointer arguments accept both opaque `pointer` handles and
+legacy numeric addresses. `os_load_lib`, `os_get_func`, and `os_alloc` continue
+returning numeric addresses for backward compatibility; wrap them with
+`os_pointer()` to use opaque handles. This applies to the memory accessors,
+struct unpacking, `os_buffer_from_ptr`, library/function handles, and native
+function pointers. `os_struct_pack` accepts a pointer handle for a `ptr` field.
+
 ### os_alloc
 
 **Signature**: `os_alloc(size: number) -> integer`
 
-**Return**: Memory address as integer
+**Return**: Memory address as an integer, for compatibility with existing FFI code
 
 **Tier**: Inferred
 
@@ -1462,9 +1469,54 @@ ptr = os_alloc(1024)
 
 **Source**: `src/builtins/FFI/FFIMemory.cpp`
 
+### os_pointer
+
+**Signature**: `os_pointer(address: integer) -> pointer`
+
+**Return**: Opaque pointer handle usable in FFI pointer arguments
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+ptr = os_pointer(os_alloc(1024))
+```
+
+**Source**: `src/builtins/FFI/FFIMemory.cpp`
+
+### os_pointer_address
+
+**Signature**: `os_pointer_address(ptr: pointer) -> integer`
+
+**Return**: Numeric address for interoperability with legacy APIs
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+address = os_pointer_address(ptr)
+```
+
+**Source**: `src/builtins/FFI/FFIMemory.cpp`
+
+### os_pointer_add
+
+**Signature**: `os_pointer_add(ptr: pointer, offset: integer) -> pointer`
+
+**Return**: Opaque pointer adjusted by a signed byte offset
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+field = os_pointer_add(ptr, 8)
+```
+
+**Source**: `src/builtins/FFI/FFIMemory.cpp`
+
 ### os_free
 
-**Signature**: `os_free(ptr: integer) -> nil`
+**Signature**: `os_free(ptr: pointer | integer) -> nil`
 
 **Return**: nil
 
@@ -1854,7 +1906,7 @@ handle = os_load_lib("user32.dll")
 
 ### os_get_func
 
-**Signature**: `os_get_func(handle: integer, name: string) -> integer`
+**Signature**: `os_get_func(handle: pointer | integer, name: string) -> integer`
 
 **Return**: Function pointer as integer
 
@@ -1869,7 +1921,7 @@ func = os_get_func(handle, "MessageBoxA")
 
 ### os_call
 
-**Signature**: `os_call(func: integer, retType: string, ...args: any) -> any`
+**Signature**: `os_call(func: pointer | integer, retType: string, ...args: any) -> any`
 
 **Return**: Function result
 
@@ -1884,7 +1936,7 @@ result = os_call(func, "int", arg1, arg2)
 
 ### os_call_sig
 
-**Signature**: `os_call_sig(func: integer, retType: string, sig: array, ...args: any) -> any`
+**Signature**: `os_call_sig(func: pointer | integer, retType: string, sig: array, ...args: any) -> any`
 
 **Return**: Function result with type signature
 
@@ -1905,7 +1957,7 @@ remains signed 64-bit for compatibility; use `i32` for a C `int` return.
 
 ### os_call_sig_arr
 
-**Signature**: `os_call_sig_arr(func: integer, retType: string, sig: array, args: array) -> any`
+**Signature**: `os_call_sig_arr(func: pointer | integer, retType: string, sig: array, args: array) -> any`
 
 **Return**: Function result with type signature
 
@@ -2270,7 +2322,7 @@ str = buf_to_str(buf)
 
 ### os_buffer_from_ptr
 
-**Signature**: `os_buffer_from_ptr(ptr: integer, size: number) -> buffer`
+**Signature**: `os_buffer_from_ptr(ptr: pointer | integer, size: number) -> buffer`
 
 **Return**: Buffer from memory pointer
 

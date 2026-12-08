@@ -14,6 +14,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <cstring>
+#include <cstdint>
 #include "ast/AST.h"
 #include "gc/CycleCollector.h"
 
@@ -42,6 +43,7 @@ struct EZClosure;
 struct UpvalueObj;
 struct EZAtomic;
 struct EZChannel;
+struct EZFFIPointer;
 
 using NativeFn = std::function<Value(RuntimeContext&, const std::vector<Value>&)>;
 
@@ -68,7 +70,8 @@ enum class ValueType {
     INTERFACE,
     ATOMIC,
     TUPLE,
-    CHANNEL
+    CHANNEL,
+    FFI_POINTER
 };
 
 struct ShortString {
@@ -92,6 +95,11 @@ struct Value;
 struct EZConcatString;
 struct EZTuple;
 
+struct EZFFIPointer {
+    uintptr_t address;
+    explicit EZFFIPointer(uintptr_t address) : address(address) {}
+};
+
 struct Value {
     // Pointer types for Variant
     using StringPtr = std::shared_ptr<std::string>;
@@ -112,6 +120,7 @@ struct Value {
     using AtomicPtr = std::shared_ptr<EZAtomic>;
     using TuplePtr = std::shared_ptr<EZTuple>;
     using ChannelPtr = std::shared_ptr<EZChannel>;
+    using FFIPointerPtr = std::shared_ptr<EZFFIPointer>;
 
     std::variant<
         std::nullptr_t,     // NIL
@@ -136,7 +145,8 @@ struct Value {
         InterfacePtr,       // INTERFACE
         AtomicPtr,          // ATOMIC
         TuplePtr,           // TUPLE
-        ChannelPtr          // CHANNEL
+        ChannelPtr,         // CHANNEL
+        FFIPointerPtr       // FFI_POINTER
     > m_data;
     
     // Constructors
@@ -171,6 +181,7 @@ struct Value {
     Value(AtomicPtr val) : m_data(val) {}
     Value(TuplePtr val) : m_data(val) {}
     Value(ChannelPtr val) : m_data(val) {}
+    Value(FFIPointerPtr val) : m_data(val) {}
     
     // Type checking â€” O(1) via index lookup table
     // Table order must match the std::variant alternative order in m_data exactly.
@@ -198,7 +209,8 @@ struct Value {
             ValueType::INTERFACE,        // 19: InterfacePtr
             ValueType::ATOMIC,           // 20: AtomicPtr
             ValueType::TUPLE,            // 21: TuplePtr
-            ValueType::CHANNEL           // 22: ChannelPtr
+            ValueType::CHANNEL,          // 22: ChannelPtr
+            ValueType::FFI_POINTER       // 23: FFIPointerPtr
         };
         return typeTable[m_data.index()];
     }
@@ -229,6 +241,7 @@ struct Value {
     bool isAtomic() const { return std::holds_alternative<AtomicPtr>(m_data); }
     bool isTuple() const { return std::holds_alternative<TuplePtr>(m_data); }
     bool isChannel() const { return std::holds_alternative<ChannelPtr>(m_data); }
+    bool isFFIPointer() const { return std::holds_alternative<FFIPointerPtr>(m_data); }
     bool isCallable() const { return isFunction() || isNativeFunction() || isClass() || isBoundMethod() || isClosure(); }
     
     // Value extraction
@@ -284,6 +297,10 @@ struct Value {
     ChannelPtr asChannelPtr() const {
         try { return std::get<ChannelPtr>(m_data); }
         catch(...) { std::cerr << "[Value] asChannelPtr() failed: index=" << index() << std::endl; throw; }
+    }
+    FFIPointerPtr asFFIPointer() const {
+        try { return std::get<FFIPointerPtr>(m_data); }
+        catch(...) { std::cerr << "[Value] asFFIPointer() failed: index=" << index() << std::endl; throw; }
     }
     
     // Convenience accessors for builtins

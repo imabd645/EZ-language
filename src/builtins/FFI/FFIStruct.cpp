@@ -119,7 +119,9 @@ void registerFFIStruct(RuntimeContext& interp) {
                 } else if (field.type == "i32" || field.type == "u32") {
                     *(uint32_t*)ptr = (uint32_t)(val.isNumber() ? val.asNumber() : 0);
                 } else if (field.type == "i64" || field.type == "u64" || field.type == "ptr") {
-                    *(uint64_t*)ptr = (uint64_t)(val.isNumber() ? val.asNumber() : 0);
+                    *(uint64_t*)ptr = field.type == "ptr" && val.isFFIPointer()
+                        ? static_cast<uint64_t>(val.asFFIPointer()->address)
+                        : static_cast<uint64_t>(val.isNumber() ? val.asNumber() : 0);
                 } else if (field.type == "f32") {
                     *(float*)ptr = (float)(val.isNumber() ? val.asFloat() : 0.0f);
                 } else if (field.type == "f64") {
@@ -149,8 +151,8 @@ void registerFFIStruct(RuntimeContext& interp) {
                     return Value();
                 }
                 base = args[1].asBuffer().data();
-            } else if (args[1].isNumber()) {
-                base = reinterpret_cast<uint8_t*>((uintptr_t)args[1].asNumber());
+            } else if (ffiIsPointerValue(args[1])) {
+                base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[1]));
             } else {
                 interp.runtimeError("os_struct_unpack: expects buffer or pointer address", 0, "");
                 return Value();

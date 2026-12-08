@@ -142,6 +142,10 @@ static bool ffiStoreArgument(const Value& value, FfiArgKind kind, FfiArgSlot& sl
             slot.ptr = const_cast<char*>(tempString.c_str()); return true;
         case FfiArgKind::PTR:
             if (value.isNil()) { slot.ptr = nullptr; return true; }
+            if (value.isFFIPointer()) {
+                slot.ptr = reinterpret_cast<void*>(value.asFFIPointer()->address);
+                return true;
+            }
             if (value.isString()) {
                 tempString = value.asString();
                 slot.ptr = const_cast<char*>(tempString.c_str());
@@ -243,6 +247,7 @@ static Value ffiReadReturn(const std::string& retType, const FfiRet& r) {
 // pass through here for os_call, which lacks per-argument typing; use os_call_sig
 // for a genuine floating-point parameter.
 static intptr_t ffiMarshalIntArg(const Value& v, std::string& tempStr) {
+    if (v.isFFIPointer())  return static_cast<intptr_t>(v.asFFIPointer()->address);
     if (v.isInteger())      return (intptr_t)v.asInteger();
     if (v.isFloat())        return (intptr_t)v.asFloat();
     if (v.isString())     { tempStr = v.asString(); return reinterpret_cast<intptr_t>(tempStr.c_str()); }
@@ -326,12 +331,12 @@ void registerFFICall(RuntimeContext& interp) {
 
         interp.defineGlobal("os_free_lib", Value::makeNativeFunction("os_free_lib", 1,
     [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-        if (!args[0].isNumber()) return Value();
+        if (!ffiIsPointerValue(args[0])) return Value();
 #ifdef _WIN32
-        HMODULE handle = reinterpret_cast<HMODULE>((uintptr_t)args[0].asNumber());
+        HMODULE handle = reinterpret_cast<HMODULE>(ffiPointerAddress(args[0]));
         FreeLibrary(handle);
 #else
-        void* handle = reinterpret_cast<void*>((uintptr_t)args[0].asNumber());
+        void* handle = reinterpret_cast<void*>(ffiPointerAddress(args[0]));
         dlclose(handle);
 #endif
         return Value();
@@ -343,13 +348,13 @@ void registerFFICall(RuntimeContext& interp) {
     // Windows: GetProcAddress  |  POSIX: dlsym
     interp.defineGlobal("os_get_func", Value::makeNativeFunction("os_get_func", 2,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (!args[0].isNumber() || !args[1].isString()) return Value();
+            if (!ffiIsPointerValue(args[0]) || !args[1].isString()) return Value();
 #ifdef _WIN32
-            HMODULE handle = reinterpret_cast<HMODULE>((uintptr_t)args[0].asNumber());
+            HMODULE handle = reinterpret_cast<HMODULE>(ffiPointerAddress(args[0]));
             FARPROC proc = GetProcAddress(handle, args[1].asString().c_str());
             return Value((long long)(reinterpret_cast<uintptr_t>(proc)));
 #else
-            void* handle = reinterpret_cast<void*>((uintptr_t)args[0].asNumber());
+            void* handle = reinterpret_cast<void*>(ffiPointerAddress(args[0]));
             void* proc = dlsym(handle, args[1].asString().c_str());
             return Value((long long)(reinterpret_cast<uintptr_t>(proc)));
 #endif
@@ -361,8 +366,8 @@ void registerFFICall(RuntimeContext& interp) {
     // register slots (no floating-point); use os_call_sig for float parameters.
     interp.defineGlobal("os_call", Value::makeNativeFunction("os_call", -1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (args.size() < 2 || !args[0].isNumber() || !args[1].isString()) return Value();
-            void* funcPtr = reinterpret_cast<void*>((uintptr_t)args[0].asNumber());
+            if (args.size() < 2 || !ffiIsPointerValue(args[0]) || !args[1].isString()) return Value();
+            void* funcPtr = reinterpret_cast<void*>(ffiPointerAddress(args[0]));
             if (!funcPtr) {
                 interp.runtimeError("os_call: Null function pointer or function not found.", 0, "");
                 return Value();
@@ -404,11 +409,11 @@ void registerFFICall(RuntimeContext& interp) {
     // proper floating-point register passing.
     interp.defineGlobal("os_call_sig", Value::makeNativeFunction("os_call_sig", -1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (args.size() < 3 || !args[0].isNumber() || !args[1].isString() || !args[2].isArray()) {
+            if (args.size() < 3 || !ffiIsPointerValue(args[0]) || !args[1].isString() || !args[2].isArray()) {
                 interp.runtimeError("os_call_sig expects (ptr, returnType, signatureArray, ...args)", 0, "");
                 return Value();
             }
-            void* funcPtr = reinterpret_cast<void*>((uintptr_t)args[0].asNumber());
+            void* funcPtr = reinterpret_cast<void*>(ffiPointerAddress(args[0]));
             if (!funcPtr) {
                 interp.runtimeError("os_call_sig: Null function pointer.", 0, "");
                 return Value();
@@ -444,11 +449,11 @@ void registerFFICall(RuntimeContext& interp) {
     // fixed argument-count ceiling.
     interp.defineGlobal("os_call_sig_arr", Value::makeNativeFunction("os_call_sig_arr", 4,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (!args[0].isNumber() || !args[1].isString() || !args[2].isArray() || !args[3].isArray()) {
+            if (!ffiIsPointerValue(args[0]) || !args[1].isString() || !args[2].isArray() || !args[3].isArray()) {
                 interp.runtimeError("os_call_sig_arr expects (ptr, retType, sigArray, argsArray)", 0, "");
                 return Value();
             }
-            void* funcPtr = reinterpret_cast<void*>((uintptr_t)args[0].asNumber());
+            void* funcPtr = reinterpret_cast<void*>(ffiPointerAddress(args[0]));
             if (!funcPtr) { interp.runtimeError("os_call_sig_arr: null function pointer", 0, ""); return Value(); }
 
             std::string retType  = args[1].asString();

@@ -71,6 +71,10 @@ st = prep("SELECT -7")
 os_call(f_step, "int", st)
 check("column_int(-7) via i32 return", os_call(f_col_int, "i32", st, 0), -7)
 check("column_int(-7) is NOT 4294967289", os_call(f_col_int, "i32", st, 0) != 4294967289, true)
+opaqueLib = os_pointer(lib)
+opaqueColInt = os_pointer(os_get_func(opaqueLib, "sqlite3_column_int"))
+check("opaque function and argument pointers work in typed FFI calls",
+      os_call_sig(opaqueColInt, "i32", ["ptr", "i32"], os_pointer(st), 0), -7)
 os_call(f_finalize, "int", st)
 
 st = prep("SELECT 2147483647")   # INT32_MAX

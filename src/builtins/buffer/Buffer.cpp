@@ -85,11 +85,15 @@ void registerBufferBuiltins(RuntimeContext& interp) {
     // os_buffer_from_ptr(ptr_as_int, size) - For FFI
     interp.defineGlobal("os_buffer_from_ptr", Value::makeNativeFunction("os_buffer_from_ptr", 2,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (!args[0].isNumber() || !args[1].isNumber()) {
-                interp.runtimeError("os_buffer_from_ptr() expects (ptr: number, size: number)", 0, "");
+            if ((!args[0].isNumber() && !args[0].isFFIPointer()) || !args[1].isNumber()) {
+                interp.runtimeError("os_buffer_from_ptr() expects (ptr: pointer or number, size: number)", 0, "");
                 return Value();
             }
-            uintptr_t ptr = static_cast<uintptr_t>(args[0].asNumber());
+            uintptr_t ptr = args[0].isFFIPointer()
+                ? args[0].asFFIPointer()->address
+                : args[0].isInteger()
+                    ? static_cast<uintptr_t>(args[0].asInteger())
+                    : static_cast<uintptr_t>(args[0].asNumber());
             int size = static_cast<int>(args[1].asNumber());
             if (size < 0) {
                 interp.runtimeError("os_buffer_from_ptr() size cannot be negative", 0, "");

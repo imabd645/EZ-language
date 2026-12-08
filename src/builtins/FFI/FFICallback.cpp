@@ -31,7 +31,10 @@ static void ffi_callback_dispatcher(ffi_cif* cif, void* ret, void** args, void* 
     std::vector<Value> ezArgs;
     for (size_t i = 0; i < cb->sigTypes.size(); ++i) {
         const std::string& type = cb->sigTypes[i];
-        if (type == "int" || type == "ptr" || type == "i64" || type == "u64") {
+        if (type == "ptr") {
+            ezArgs.push_back(Value(static_cast<long long>(
+                reinterpret_cast<uintptr_t>(*(void**)args[i]))));
+        } else if (type == "int" || type == "i64" || type == "u64") {
             long long val = *(long long*)args[i];
             ezArgs.push_back(Value(val));
         } else if (type == "i8") {
@@ -78,7 +81,11 @@ static void ffi_callback_dispatcher(ffi_cif* cif, void* ret, void** args, void* 
         result = f.get();
     }
 
-    if (cb->retType == "int" || cb->retType == "ptr" || cb->retType == "i64" || cb->retType == "u64") {
+    if (cb->retType == "ptr") {
+        *(void**)ret = result.isFFIPointer()
+            ? reinterpret_cast<void*>(result.asFFIPointer()->address)
+            : result.isNumber() ? reinterpret_cast<void*>(ffiPointerAddress(result)) : nullptr;
+    } else if (cb->retType == "int" || cb->retType == "i64" || cb->retType == "u64") {
         *(long long*)ret = result.isNumber() ? (long long)result.asNumber() : 0;
     } else if (cb->retType == "i8") {
         *(ffi_sarg*)ret = result.isNumber() ? (int8_t)result.asNumber() : 0;
@@ -207,7 +214,11 @@ void registerFFICallback(RuntimeContext& interp) {
 
     interp.defineGlobal("os_ffi_free_callback", Value::makeNativeFunction("os_ffi_free_callback", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            void* ptr = (void*)(intptr_t)args[0].asNumber();
+            if (!ffiIsPointerValue(args[0])) {
+                interp.runtimeError("os_ffi_free_callback expects a pointer or numeric address", 0, "");
+                return Value();
+            }
+            void* ptr = reinterpret_cast<void*>(ffiPointerAddress(args[0]));
             std::lock_guard<std::mutex> lock(g_callbacksMutex);
             auto it = g_callbacks.find(ptr);
             if (it != g_callbacks.end()) {
@@ -225,8 +236,8 @@ void registerFFICallback(RuntimeContext& interp) {
 
     interp.defineGlobal("os_is_callback", Value::makeNativeFunction("os_is_callback", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (!args[0].isNumber()) return Value(false);
-            void* ptr = (void*)(intptr_t)args[0].asNumber();
+            if (!ffiIsPointerValue(args[0])) return Value(false);
+            void* ptr = reinterpret_cast<void*>(ffiPointerAddress(args[0]));
             std::lock_guard<std::mutex> lock(g_callbacksMutex);
             return Value(g_callbacks.count(ptr) > 0);
         }));

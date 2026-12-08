@@ -33,6 +33,8 @@
 #include <cstdint>
 #include <iostream>
 #include <chrono>
+#include <cmath>
+#include <limits>
 #include <vector>
 #include <string>
 
@@ -63,6 +65,26 @@
 void ffiTrackAlloc(uintptr_t addr, size_t size);
 bool ffiUntrackAlloc(uintptr_t addr);
 bool ffiBoundsCheck(RuntimeContext& interp, uintptr_t base, size_t offset, size_t accessSize);
+
+inline bool ffiIsPointerValue(const Value& value) {
+    if (value.isFFIPointer() || value.isInteger()) return true;
+    if (!value.isFloat()) return false;
+    const double address = value.asFloatUnsafe();
+    const double addressLimit = std::ldexp(1.0, std::numeric_limits<uintptr_t>::digits);
+    return std::isfinite(address) && address >= 0 && address < addressLimit;
+}
+
+inline uintptr_t ffiPointerAddress(const Value& value) {
+    if (value.isFFIPointer()) return value.asFFIPointer()->address;
+    if (value.isInteger()) return static_cast<uintptr_t>(value.asIntegerUnsafe());
+    if (!value.isFloat()) return 0;
+    const double address = value.asFloatUnsafe();
+    const double addressLimit = std::ldexp(1.0, std::numeric_limits<uintptr_t>::digits);
+    if (!std::isfinite(address) || address < 0 || address >= addressLimit) {
+        return 0;
+    }
+    return static_cast<uintptr_t>(address);
+}
 
 // Shrink a requested length to what is actually left in the tracked block that
 // `addr` falls inside; returns `requested` unchanged for an untracked pointer.
@@ -95,7 +117,7 @@ void posixFfiInstallHandlers();
 // One-line guard for the read/write builtins. `retExpr` is what to return on a
 // rejected access (nil for writes, a zero Value for reads).
 #define FFI_BOUNDS(interp, args, accessSize, retExpr) \
-    do { if (!ffiBoundsCheck((interp), (uintptr_t)(args)[0].asNumber(), \
+    do { if (!ffiBoundsCheck((interp), ffiPointerAddress((args)[0]), \
                              (size_t)(args)[1].asNumber(), (accessSize))) return retExpr; } while(0)
 
 #ifdef _WIN32

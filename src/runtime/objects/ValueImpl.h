@@ -299,6 +299,7 @@ inline std::string Value::toString() const {
         case ValueType::INTERFACE: return "<interface " + asInterface()->name + ">";
         case ValueType::MUTEX: return "<mutex>";
         case ValueType::CHANNEL: return "<channel>";
+        case ValueType::FFI_POINTER: return "<ffi-pointer>";
         default: return "<unknown>";
     }
 }
@@ -334,6 +335,7 @@ inline std::string Value::typeName() const {
         case ValueType::CLOSURE_VAL: return "function";
         case ValueType::INTERFACE: return "interface";
         case ValueType::CHANNEL: return "channel";
+        case ValueType::FFI_POINTER: return "pointer";
         case ValueType::ATOMIC: return "atomic";
         default: return "unknown";
     }
@@ -435,6 +437,8 @@ inline bool Value::equals(const Value& other) const {
     switch (type()) {
         case ValueType::NIL: return true;
         case ValueType::BOOL: return asBool() == other.asBool();
+        case ValueType::FFI_POINTER:
+            return asFFIPointer()->address == other.asFFIPointer()->address;
         case ValueType::ARRAY: {
             const auto& arr1 = asArray();
             const auto& arr2 = other.asArray();

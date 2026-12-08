@@ -14,12 +14,24 @@ Use `os_load_lib` to dynamically load a shared library into the VM process, and 
 // 1. Load the library (Windows example)
 user32 = os_load_lib("user32.dll")
 
-// 2. Find the function pointer
-msgBox = os_get_func(user32, "MessageBoxA")
+// Use opaque handles instead of passing raw numeric addresses
+user32Ptr = os_pointer(user32)
+msgBox = os_pointer(os_get_func(user32Ptr, "MessageBoxA"))
 
 // 3. Free the library when done
-os_free_lib(user32)
+os_free_lib(user32Ptr)
 ```
+
+`os_load_lib`, `os_get_func`, and `os_alloc` keep returning numeric addresses
+for compatibility. `os_pointer(address)` wraps one as an opaque pointer handle;
+FFI functions that accept pointer arguments accept either form.
+`os_pointer_address(ptr)` explicitly converts a handle back to its numeric
+address. `os_pointer_add(ptr, byteOffset)` returns a handle adjusted by a signed
+byte offset and reports address overflow or underflow.
+Memory accessors, struct unpacking, `os_buffer_from_ptr`, library/function
+handles, and native function pointers accept opaque handles as well as legacy
+numeric addresses. `os_struct_pack` accepts a handle for a `ptr` field. Handles
+do not own or validate the pointed-to memory; invalid addresses remain unsafe.
 
 ### Where `os_load_lib` looks
 
@@ -92,9 +104,9 @@ The signature array must contain one recognized type name per argument, and the
 number of values must match it exactly. Integer types are range-checked instead
 of silently truncated. `int` in an argument signature means a C signed 32-bit
 integer; use `i64` for a signed 64-bit integer. `float`/`double`/`f64` mean a
-64-bit double, and `f32` means a 32-bit float. `ptr` accepts a numeric address,
-string, buffer, or `nil`; `string` requires a string and passes its temporary
-NUL-terminated storage for the duration of the call.
+64-bit double, and `f32` means a 32-bit float. `ptr` accepts an opaque pointer
+handle, numeric address, string, buffer, or `nil`; `string` requires a string
+and passes its temporary NUL-terminated storage for the duration of the call.
 
 Return types support `void`, `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`,
 `u64`, `ptr`, `string`, `f32`, `float`, `double`, and `f64`. For backwards
@@ -116,11 +128,14 @@ called.
 
 ## 3. Raw Memory Allocation (`os_alloc` & `os_free`)
 
-You can allocate raw bytes on the C-heap. EZ will return the memory address as an integer. Memory allocated this way is **not** garbage collected—you must manually free it.
+You can allocate raw bytes on the C-heap. EZ will return the memory address as
+an integer; wrap it with `os_pointer()` to use an opaque handle. Memory allocated
+this way is **not** garbage collected—you must manually free it.
 
 ```ez
 // Allocate 1024 bytes
-ptr = os_alloc(1024)
+address = os_alloc(1024)
+ptr = os_pointer(address)
 
 // ... use the memory ...
 

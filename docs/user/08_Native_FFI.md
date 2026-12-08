@@ -172,7 +172,15 @@ EZ provides a complete suite of typed memory access functions.
 
 ## 5. C Structs
 
-Working with raw offsets is tedious. EZ provides a struct packer/unpacker using arrays of field type names (`i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `f32`, `i64`, `u64`, `f64`, `ptr`) following standard C alignment and padding rules.
+Working with raw offsets is tedious. EZ provides a struct packer/unpacker using
+arrays of field type names (`i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `f32`,
+`i64`, `u64`, `f64`, `ptr`). Field sizes and alignments use the running
+platform's native C types (`ptr` uses `sizeof(void*)` / `alignof(void*)`), and
+the layout applies the host's natural C padding rules. This matches the target
+ABI rather than assuming every pointer and 64-bit integer has eight-byte
+alignment. Field access uses byte copies, so a struct at an unaligned base
+address can be unpacked without alignment-dependent typed loads. Custom packed
+layouts (`#pragma pack`, `__attribute__((packed)`) are not modeled.
 
 ```ez
 // Pack values into a byte buffer

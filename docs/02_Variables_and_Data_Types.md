@@ -57,6 +57,11 @@ EZ also supports advanced string literals:
 - **Template Strings**: Use backticks for interpolation: `` `Hello {firstName}, you are {age} years old` ``.
 - **Multiline Strings**: Use triple quotes `"""..."""` to safely span multiple lines.
 
+Hex (`\xNN`) and Unicode (`\uNNNN`) escapes require exactly two and four
+hexadecimal digits, respectively. Unicode surrogate escapes must form a valid
+high/low pair. Malformed numeric and string literals are reported by the lexer
+at the literal or escape position rather than continuing with a partial value.
+
 ## 2. Composites (Passed by Reference)
 
 ### Arrays

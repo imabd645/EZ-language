@@ -1,6 +1,8 @@
 #include "lexer/Lexer.h"
 #include <iostream>
 #include <stdexcept>
+#include <cctype>
+#include <cmath>
 
 std::unordered_map<std::string, TokenType> Lexer::keywords = {
     {"out", TokenType::OUT},
@@ -340,7 +342,7 @@ void Lexer::scanString() {
     char quote = source[start];
     std::string value;
     int startLine = line;
-    int startColumn = column;
+    int startColumn = column - 1;
     
     bool isMultiline = false;
     if (quote == '"' && peek() == '"' && peekNext() == '"') {
@@ -354,10 +356,6 @@ void Lexer::scanString() {
             if (peek() == '"' && peekNext() == '"' && current + 2 < source.length() && source[current + 2] == '"') {
                 break;
             }
-            if (peek() == '\n') {
-                line++;
-                column = 1;
-            }
         } else {
             if (peek() == quote) break;
             if (peek() == '\n') {
@@ -367,6 +365,8 @@ void Lexer::scanString() {
         }
         
         if (peek() == '\\' && !isAtEnd()) {
+            int escapeLine = line;
+            int escapeColumn = column;
             advance();
             if (isAtEnd()) {
                 // Reached end of file mid-escape. For a multiline string this
@@ -386,18 +386,29 @@ void Lexer::scanString() {
                 case '"': value += '"'; break;
                 case '\'': value += '\''; break;
                 case 'x': {
-                    if (current + 2 > source.length()) {
-                        error("Incomplete hex escape");
-                        break;
+                    if (source.length() - current < 2) {
+                        error("Malformed string escape: expected 2 hexadecimal digits after '\\x'",
+                              escapeLine, escapeColumn);
+                        return;
                     }
                     std::string hex = source.substr(current, 2);
+                    if (!std::isxdigit(static_cast<unsigned char>(hex[0])) ||
+                        !std::isxdigit(static_cast<unsigned char>(hex[1]))) {
+                        error("Malformed string escape '\\x" + hex +
+                              "': expected 2 hexadecimal digits",
+                              escapeLine, escapeColumn);
+                        return;
+                    }
                     current += 2;
                     column += 2;
-                    try {
-                        value += static_cast<char>(std::stoi(hex, nullptr, 16));
-                    } catch (...) {
-                        error("Invalid hex escape: \\x" + hex);
+                    unsigned int codePoint = 0;
+                    for (char digit : hex) {
+                        codePoint = codePoint * 16 +
+                            static_cast<unsigned int>(std::isdigit(static_cast<unsigned char>(digit))
+                                ? digit - '0'
+                                : std::tolower(static_cast<unsigned char>(digit)) - 'a' + 10);
                     }
+                    value += static_cast<char>(codePoint);
                     break;
                 }
                 case 'u': {
@@ -408,27 +419,73 @@ void Lexer::scanString() {
                     // \x (above) was already supported; this closes the
                     // same gap for \uXXXX, encoded as UTF-8 since EZ
                     // strings are UTF-8 byte sequences.
-                    if (current + 4 > source.length()) {
-                        error("Incomplete unicode escape (expected 4 hex digits)");
-                        break;
+                    if (source.length() - current < 4) {
+                        error("Malformed string escape: expected 4 hexadecimal digits after '\\u'",
+                              escapeLine, escapeColumn);
+                        return;
                     }
                     std::string hex = source.substr(current, 4);
-                    current += 4;
-                    column += 4;
-                    try {
-                        unsigned long cp = std::stoul(hex, nullptr, 16);
-                        if (cp <= 0x7F) {
-                            value += static_cast<char>(cp);
-                        } else if (cp <= 0x7FF) {
-                            value += static_cast<char>(0xC0 | (cp >> 6));
-                            value += static_cast<char>(0x80 | (cp & 0x3F));
-                        } else {
-                            value += static_cast<char>(0xE0 | (cp >> 12));
-                            value += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-                            value += static_cast<char>(0x80 | (cp & 0x3F));
+                    unsigned long cp = 0;
+                    for (char digit : hex) {
+                        if (!std::isxdigit(static_cast<unsigned char>(digit))) {
+                            error("Malformed string escape '\\u" + hex +
+                                  "': expected 4 hexadecimal digits",
+                                  escapeLine, escapeColumn);
+                            return;
                         }
-                    } catch (...) {
-                        error("Invalid unicode escape: \\u" + hex);
+                        cp = cp * 16 +
+                            static_cast<unsigned long>(std::isdigit(static_cast<unsigned char>(digit))
+                                ? digit - '0'
+                                : std::tolower(static_cast<unsigned char>(digit)) - 'a' + 10);
+                    }
+                    if (cp >= 0xD800 && cp <= 0xDFFF) {
+                        if (cp > 0xDBFF || source.length() - current < 10 ||
+                            source[current + 4] != '\\' || source[current + 5] != 'u') {
+                            error("Malformed string escape '\\u" + hex +
+                                  "': expected a high/low surrogate pair",
+                                  escapeLine, escapeColumn);
+                            return;
+                        }
+                        std::string lowHex = source.substr(current + 6, 4);
+                        unsigned long low = 0;
+                        for (char lowDigit : lowHex) {
+                            if (!std::isxdigit(static_cast<unsigned char>(lowDigit))) {
+                                error("Malformed Unicode surrogate pair: '\\u" + lowHex +
+                                      "' is not a 4-digit hexadecimal escape",
+                                      escapeLine, escapeColumn);
+                                return;
+                            }
+                            low = low * 16 +
+                                static_cast<unsigned long>(std::isdigit(static_cast<unsigned char>(lowDigit))
+                                    ? lowDigit - '0'
+                                    : std::tolower(static_cast<unsigned char>(lowDigit)) - 'a' + 10);
+                        }
+                        if (low < 0xDC00 || low > 0xDFFF) {
+                            error("Malformed Unicode surrogate pair: expected a low surrogate after '\\u" +
+                                  hex + "'", escapeLine, escapeColumn);
+                            return;
+                        }
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                        current += 10;
+                        column += 10;
+                    } else {
+                        current += 4;
+                        column += 4;
+                    }
+                    if (cp <= 0x7F) {
+                        value += static_cast<char>(cp);
+                    } else if (cp <= 0x7FF) {
+                        value += static_cast<char>(0xC0 | (cp >> 6));
+                        value += static_cast<char>(0x80 | (cp & 0x3F));
+                    } else if (cp <= 0xFFFF) {
+                        value += static_cast<char>(0xE0 | (cp >> 12));
+                        value += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+                        value += static_cast<char>(0x80 | (cp & 0x3F));
+                    } else {
+                        value += static_cast<char>(0xF0 | (cp >> 18));
+                        value += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+                        value += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+                        value += static_cast<char>(0x80 | (cp & 0x3F));
                     }
                     break;
                 }
@@ -470,36 +527,76 @@ void Lexer::scanNumber() {
     // Look for exponent part
     if (peek() == 'e' || peek() == 'E') {
         isFloat = true;
+        int exponentColumn = column;
         advance(); // Consume 'e'
         if (peek() == '+' || peek() == '-') advance();
-        if (!isDigit(peek())) error("Expected digits after exponent");
+        if (!isDigit(peek())) {
+            error("Malformed numeric literal: expected digits after exponent",
+                  line, exponentColumn);
+            return;
+        }
         while (isDigit(peek())) advance();
     }
     
+    if (isAlpha(peek()) || peek() == '_') {
+        error("Malformed numeric literal: unexpected character '" +
+              std::string(1, peek()) + "' after number", line, column);
+        return;
+    }
+
     std::string text = source.substr(start, current - start);
-    if (isFloat) {
-        addToken(TokenType::NUMBER, std::stod(text));
-    } else {
-        try {
-            addToken(TokenType::NUMBER, std::stoll(text));
-        } catch (...) {
-            // Fallback to double for extremely large integers
-            addToken(TokenType::NUMBER, std::stod(text));
+    try {
+        if (isFloat) {
+            double value = std::stod(text);
+            if (!std::isfinite(value)) {
+                error("Numeric literal is outside the supported range",
+                      line, column - static_cast<int>(text.size()));
+                return;
+            }
+            addToken(TokenType::NUMBER, value);
+        } else {
+            try {
+                addToken(TokenType::NUMBER, std::stoll(text));
+            } catch (const std::out_of_range&) {
+                double value = std::stod(text);
+                if (!std::isfinite(value)) {
+                    error("Numeric literal is outside the supported range",
+                          line, column - static_cast<int>(text.size()));
+                    return;
+                }
+                addToken(TokenType::NUMBER, value);
+            }
         }
+    } catch (const std::out_of_range&) {
+        error("Numeric literal is outside the supported range",
+              line, column - static_cast<int>(text.size()));
+    } catch (const std::exception&) {
+        error("Malformed numeric literal '" + text + "'",
+              line, column - static_cast<int>(text.size()));
     }
 }
 
 void Lexer::scanHexNumber() {
-    while (isxdigit(peek())) advance();
+    while (std::isxdigit(static_cast<unsigned char>(peek()))) advance();
     std::string text = source.substr(start + 2, current - (start + 2)); // Skip 0x
     if (text.empty()) {
-        error("Expected hexadecimal digits after '0x'");
+        error("Malformed hexadecimal literal: expected digits after '0x'",
+              line, column - 2);
+        return;
+    }
+    if (isAlphaNumeric(peek()) || peek() == '_') {
+        error("Malformed hexadecimal literal: invalid digit '" +
+              std::string(1, peek()) + "'", line, column);
         return;
     }
     try {
-        addToken(TokenType::NUMBER, static_cast<long long>(std::stoull(text, nullptr, 16)));
-    } catch (...) {
-        error("Hexadecimal literal too large");
+        unsigned long long value = std::stoull(text, nullptr, 16);
+        // Preserve the established two's-complement interpretation of
+        // 64-bit hex literals whose high bit is set (e.g. 0xFFFFFFFFFFFFFFFF).
+        addToken(TokenType::NUMBER, static_cast<long long>(value));
+    } catch (const std::exception&) {
+        error("Hexadecimal literal is outside the supported integer range",
+              line, column - static_cast<int>(text.size()) - 2);
     }
 }
 
@@ -507,13 +604,21 @@ void Lexer::scanBinaryNumber() {
     while (peek() == '0' || peek() == '1') advance();
     std::string text = source.substr(start + 2, current - (start + 2)); // Skip 0b
     if (text.empty()) {
-        error("Expected binary digits after '0b'");
+        error("Malformed binary literal: expected digits after '0b'",
+              line, column - 2);
+        return;
+    }
+    if (isAlphaNumeric(peek()) || peek() == '_') {
+        error("Malformed binary literal: invalid digit '" +
+              std::string(1, peek()) + "'", line, column);
         return;
     }
     try {
-        addToken(TokenType::NUMBER, static_cast<long long>(std::stoull(text, nullptr, 2)));
-    } catch (...) {
-        error("Binary literal too large");
+        unsigned long long value = std::stoull(text, nullptr, 2);
+        addToken(TokenType::NUMBER, static_cast<long long>(value));
+    } catch (const std::exception&) {
+        error("Binary literal is outside the supported integer range",
+              line, column - static_cast<int>(text.size()) - 2);
     }
 }
 
@@ -761,6 +866,10 @@ void Lexer::scanInterpolatedString() {
             // Sub-lex the expression
             Lexer subLexer(part.text, filename);
             auto subTokens = subLexer.tokenize();
+            if (subLexer.hasError()) {
+                hadError = true;
+                return;
+            }
             for (auto& t : subTokens) {
                 if (t.type != TokenType::END_OF_FILE && t.type != TokenType::NEWLINE) {
                     t.line = startLine; // Fix line numbers

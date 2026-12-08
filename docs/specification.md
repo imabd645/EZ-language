@@ -15,8 +15,9 @@ The following identifiers are reserved words:
 - Lambda: `|`, `=>`
 
 ### Literals
-- **Numbers**: Double-precision floating point.
-- **Strings**: Single (`'`) or double (`"`) quoted.
+- **Numbers**: Decimal integers and floating-point values, including exponent notation; hexadecimal (`0x`) and binary (`0b`) integer literals are also supported.
+- **Strings**: Single (`'`) or double (`"`) quoted, with raw (`r`), multiline triple-quoted, and backtick template forms supported.
+- Malformed numeric forms and malformed `\xNN` / `\uNNNN` escapes are lexer errors with source locations.
 - **Booleans**: `true`, `false`
 - **Nil**: `nil`
 

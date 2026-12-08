@@ -156,6 +156,7 @@ set(SOURCES
     src/typechecker/TypeChecker.cpp
     src/typechecker/TypeCheckerExpr.cpp
     src/typechecker/TypeCheckerStmt.cpp
+    src/utils/DllResolver.cpp
     src/utils/EzLibPath.cpp
     src/vm/BytecodeVM.cpp
     src/vm/BytecodeVMExecute.cpp

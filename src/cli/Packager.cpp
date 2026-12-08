@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <filesystem>
 #include "utils/EzLibPath.h"
+#include "utils/DllResolver.h"
 #include "runtime/Value.h"
 #include "gc/CycleCollector.h"
 #include "eventloop/EventLoop.h"
@@ -268,7 +269,8 @@ bool injectIcon(const std::string& exePath, const std::string& iconPath) {
 }
 #endif
 
-bool bundleFile(const std::string& entryScript, const std::string& outputExe, bool isGui, const std::string& iconPath) {
+bool bundleFile(const std::string& entryScript, const std::string& outputExe, bool isGui, const std::string& iconPath,
+                const BundleDllOptions& dll) {
     char exePath[4096];
     bool hasPath = false;
 #ifdef _WIN32
@@ -331,6 +333,85 @@ bool bundleFile(const std::string& entryScript, const std::string& outputExe, bo
     // Use the shared helper so dependency resolution stays in one place.
     resolveAndBundleUseStatements(buffer.str(), entryDir, baseDir, visited, filesToPack);
     
+    // 2b. Native libraries. Every string literal in the packed sources that
+    // names a shared library (foo.dll, libfoo.so.1 ...) is a candidate, which
+    // also catches fallback lists such as ["sqlite3.dll", "winsqlite3.dll"].
+    // Names that exist nowhere we search are system libraries (user32.dll ...)
+    // and are left to the OS loader.
+    {
+        namespace fs = std::filesystem;
+        std::set<std::string> seenLibs;
+        std::vector<std::pair<std::string, std::string>> dllFiles; // basename -> path
+        auto lowerBase = [](const std::string& p) {
+            std::string b = fs::path(p).filename().string();
+            std::transform(b.begin(), b.end(), b.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+            return b;
+        };
+
+        // Explicit --dll files: always embedded, and must exist.
+        for (const auto& f : dll.extraDlls) {
+            if (!fs::is_regular_file(f)) {
+                std::cerr << "Error: --dll file '" << f << "' not found." << std::endl;
+                return false;
+            }
+            if (seenLibs.insert(lowerBase(f)).second)
+                dllFiles.push_back({fs::path(f).filename().string(), f});
+        }
+
+        // Names the program loads.
+        std::vector<std::string> referenced;
+        for (const auto& f : filesToPack) {
+            try {
+                Lexer lx(f.second, ".");
+                for (const auto& t : lx.tokenize()) {
+                    if (t.type != TokenType::STRING) continue;
+                    std::string lit;
+                    try { lit = std::get<std::string>(t.literal); } catch (...) { continue; }
+                    if (DllResolver::looksLikeLibrary(lit) &&
+                        std::find(referenced.begin(), referenced.end(), lit) == referenced.end())
+                        referenced.push_back(lit);
+                }
+            } catch (...) { /* a source the lexer rejects will fail at run time anyway */ }
+        }
+
+        for (const auto& name : referenced) {
+            std::string found = DllResolver::findOnDisk(name, entryDir, dll.searchDirs);
+            if (found.empty()) continue; // system library
+            if (dll.embedDlls) {
+                if (seenLibs.insert(lowerBase(found)).second)
+                    dllFiles.push_back({fs::path(found).filename().string(), found});
+            } else {
+                std::cout << "  -> Dynamic: '" << name << "' found at " << found
+                          << "\n     ship it next to the exe, in a dlls/ folder beside it, or set EZ_DLL_PATH\n";
+            }
+        }
+
+        if (dll.embedDlls) {
+            for (const auto& d : dllFiles) {
+                std::ifstream in(d.second, std::ios::binary);
+                if (!in.is_open()) {
+                    std::cerr << "Error: could not read DLL '" << d.second << "'" << std::endl;
+                    return false;
+                }
+                std::stringstream bytes;
+                bytes << in.rdbuf();
+                filesToPack.push_back({"__dll__/" + d.first, bytes.str()});
+                std::cout << "  -> Embedded " << d.first << " (" << bytes.str().length() << " bytes)\n";
+            }
+            if (dllFiles.empty())
+                std::cout << "  -> --static: no native libraries to embed (only system libraries are referenced)\n";
+        }
+
+        // Search directories travel with the exe so a dynamic bundle still
+        // knows where to look. Relative entries are resolved against the
+        // exe's own directory at run time.
+        if (!dll.searchDirs.empty()) {
+            std::string list;
+            for (const auto& d : dll.searchDirs) list += d + "\n";
+            filesToPack.push_back({"__dllpath__", list});
+        }
+    }
+
     // 3. Build VFS Blob
     std::string vfsBlob;
     uint32_t numFiles = filesToPack.size();

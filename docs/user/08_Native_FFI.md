@@ -21,6 +21,57 @@ msgBox = os_get_func(user32, "MessageBoxA")
 os_free_lib(user32)
 ```
 
+### Where `os_load_lib` looks
+
+For a bare name such as `"mylib.dll"` the search order is:
+
+1. `--dll-path <dir>` (repeatable; also `--dll-path=<dir>`), in the order given
+2. `EZ_DLL_PATH` (`;`-separated on Windows, `:` elsewhere)
+3. libraries embedded in the executable by `ez bundle --static`
+4. the script's directory and its `dlls/` folder
+5. the `ez` executable's directory and its `dlls/` folder
+6. the name unchanged, so the OS rules apply (System32, `PATH`, `ld.so`)
+
+The current directory is intentionally not searched. An absolute path is used
+as written. A name with no library extension gets `.dll` / `.so` / `.dylib`.
+
+```
+ez --dll-path C:\libs app.ez
+set EZ_DLL_PATH=C:\libs;D:\more && ez app.ez
+```
+
+### Bundling and native libraries
+
+`ez bundle` offers two modes for the libraries a program loads:
+
+| Flag | Behaviour |
+|------|-----------|
+| `--dynamic` (default) | Nothing is embedded. The exe finds libraries at run time using the order above. |
+| `--static` | Every library the program names that exists on disk is embedded in the exe. |
+
+```
+ez bundle app.ez app.exe --static                       # embed what is found
+ez bundle app.ez app.exe --static --dll extra.dll       # also embed extra.dll
+ez bundle app.ez app.exe --dll-path C:\libs --static    # look in C:\libs while bundling
+ez bundle app.ez app.exe --dynamic --dll-path libs      # ship libs\ beside the exe
+```
+
+Libraries are discovered by scanning every string literal in the program and
+its packed dependencies that ends in `.dll`, `.so` or `.dylib` (this also
+catches fallback lists like `["sqlite3.dll", "winsqlite3.dll"]`). Names found
+nowhere are treated as system libraries (`user32.dll`) and left to the OS.
+Libraries whose names are built at run time are not detected; add them with
+`--dll <file>`, which implies `--static`.
+
+Embedded libraries are extracted on first use to
+`<temp>/ez-dll-<content hash>/` and reused by later runs. They are extracted
+together, so an embedded DLL can depend on another embedded DLL.
+
+`--dll-path` given to `ez bundle` is also stored in the exe as a run-time
+search directory; relative entries are resolved against the exe's own folder.
+A bundled program owns its whole command line, so `--dll-path` cannot be
+passed to it at run time: use `EZ_DLL_PATH`.
+
 ---
 
 ## 2. Calling Functions (`os_call` & `os_call_sig`)

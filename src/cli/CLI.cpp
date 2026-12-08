@@ -39,6 +39,7 @@
 #endif
 #include <cstdint>
 #include "runtime/SecurityPolicy.h"
+#include "utils/DllResolver.h"
 
 namespace fs = std::filesystem;
 bool g_disableContracts = false;
@@ -104,6 +105,31 @@ static bool parseSecurityOption(const std::string& arg) {
         return true;
     }
     return false;
+}
+
+
+// --dll-path <dir> / --dll-path=<dir>: extra directory searched by
+// os_load_lib before the system loader. Repeatable. `i` indexes `arg`; the
+// two-argument form consumes the following argv slot too.
+static bool parseDllOption(const std::string& arg, int argc, char* argv[], int& i) {
+    if (arg == "--dll-path") {
+        if (i + 1 >= argc) {
+            std::cerr << "Argument expected for --dll-path" << std::endl;
+            exit(1);
+        }
+        DllResolver::addSearchDir(argv[++i]);
+        return true;
+    }
+    if (arg.rfind("--dll-path=", 0) == 0) {
+        DllResolver::addSearchDir(arg.substr(11));
+        return true;
+    }
+    return false;
+}
+
+static std::string parentDirOf(const std::string& path) {
+    size_t p = path.find_last_of("/\\");
+    return p == std::string::npos ? std::string(".") : path.substr(0, p);
 }
 
 /**
@@ -753,6 +779,10 @@ void showHelp() {
     std::cout << "  ez config registry [url]    Show or set the registry" << std::endl;
     std::cout << std::endl;
     std::cout << "  ez bundle <file.ez> [out.exe] [--gui] [--icon app.ico]  Create a standalone executable" << std::endl;
+    std::cout << "      --static        Embed the native libraries the program loads (os_load_lib) in the exe" << std::endl;
+    std::cout << "      --dynamic       Do not embed them; the exe finds them at run time (default)" << std::endl;
+    std::cout << "      --dll <file>    Embed this library too (repeatable; implies --static)" << std::endl;
+    std::cout << "      --dll-path <d>  Search <d> for libraries at bundle time and at run time (repeatable)" << std::endl;
     std::cout << "  ez permissions <file.ez>    Analyze required security capabilities for a script" << std::endl;
     std::cout << "  ez --help         Show this help message" << std::endl;
     std::cout << std::endl;
@@ -765,6 +795,7 @@ void showHelp() {
     std::cout << "  --allow-net[=h]   Grant network access (optionally restricted to host)" << std::endl;
     std::cout << "  --allow-ffi       Grant native FFI access" << std::endl;
     std::cout << "  --allow-process   Grant process execution (system/exec) access" << std::endl;
+    std::cout << "  --dll-path <dir>  Add a directory searched by os_load_lib (repeatable; also EZ_DLL_PATH)" << std::endl;
     std::cout << "  --trace           Trace bytecode execution" << std::endl;
     std::cout << "  --debug           Show local variables in an uncaught exception's traceback" << std::endl;
     std::cout << "  --no-typecheck    Disable the static type checker" << std::endl;
@@ -841,8 +872,27 @@ int cli_main(int argc, char* argv[]) {
                         std::string content(fileLen, '\0');
                         exeFile.read(&content[0], fileLen);
                         
-                        BytecodeCompiler::virtualFileSystem[name] = content;
+                        // Native libraries embedded by `ez bundle --static`
+                        // and the search path baked in by `--dll-path` are
+                        // not source files: hand them to the resolver.
+                        if (name.rfind("__dll__/", 0) == 0) {
+                            DllResolver::addEmbedded(name.substr(8), std::move(content));
+                        } else if (name == "__dllpath__") {
+                            std::string exeDir = parentDirOf(exePath);
+                            std::stringstream ss(content);
+                            std::string line;
+                            while (std::getline(ss, line)) {
+                                if (line.empty()) continue;
+                                // Relative entries are relative to the exe, not
+                                // to wherever it is launched from.
+                                bool abs = fs::path(line).is_absolute();
+                                DllResolver::addSearchDir(abs ? line : exeDir + "/" + line);
+                            }
+                        } else {
+                            BytecodeCompiler::virtualFileSystem[name] = std::move(content);
+                        }
                     }
+                    DllResolver::setScriptDir(parentDirOf(exePath));
                     if (BytecodeCompiler::virtualFileSystem.count("__main__.ez")) {
                         // A bundled program owns the whole command line: there
                         // is no script path to skip and no interpreter flags to
@@ -880,6 +930,8 @@ int cli_main(int argc, char* argv[]) {
                 BytecodeCompiler::suppressWarnings = true;
                 argStart++;
             } else if (parseSecurityOption(a)) {
+                argStart++;
+            } else if (parseDllOption(a, argc, argv, argStart)) {
                 argStart++;
             } else {
                 break;
@@ -932,6 +984,8 @@ int cli_main(int argc, char* argv[]) {
                     BytecodeCompiler::suppressWarnings = true;
                 } else if (parseSecurityOption(arg)) {
                     // Security option processed
+                } else if (parseDllOption(arg, argc, argv, i)) {
+                    // --dll-path processed
                 } else {
                     g_scriptArgs.push_back(arg);
                 }
@@ -1074,13 +1128,15 @@ int cli_main(int argc, char* argv[]) {
         }
         else if (cmd == "bundle") {
             if (argc < 3) {
-                std::cout << "Usage: ez bundle <entry_script.ez> [output.exe] [--gui] [--icon app.ico]" << std::endl;
+                std::cout << "Usage: ez bundle <entry_script.ez> [output.exe] [--gui] [--icon app.ico] [--static|--dynamic] [--dll file]... [--dll-path dir]..." << std::endl;
                 return 1;
             }
             std::string entryScript = argv[2];
             std::string outputExe;
             bool isGui = false;
             std::string iconPath = "";
+            BundleDllOptions dllOpts;
+            bool sawStatic = false, sawDynamic = false;
             
             for (int i = 3; i < argc; i++) {
                 std::string arg = argv[i];
@@ -1088,6 +1144,20 @@ int cli_main(int argc, char* argv[]) {
                     isGui = true;
                 } else if (arg == "--icon" && i + 1 < argc) {
                     iconPath = argv[++i];
+                } else if (arg == "--static") {
+                    sawStatic = true;
+                } else if (arg == "--dynamic") {
+                    sawDynamic = true;
+                } else if (arg == "--dll" && i + 1 < argc) {
+                    dllOpts.extraDlls.push_back(argv[++i]);
+                    sawStatic = true; // an explicit DLL is only meaningful embedded
+                } else if (arg == "--dll-path" && i + 1 < argc) {
+                    dllOpts.searchDirs.push_back(argv[++i]);
+                } else if (arg.rfind("--dll-path=", 0) == 0) {
+                    dllOpts.searchDirs.push_back(arg.substr(11));
+                } else if (arg == "--dll" || arg == "--dll-path" || arg == "--icon") {
+                    std::cerr << "Argument expected for " << arg << std::endl;
+                    return 1;
                 } else if (outputExe.empty()) {
                     outputExe = arg;
                 }
@@ -1099,7 +1169,12 @@ int cli_main(int argc, char* argv[]) {
                 if (dot != std::string::npos) outputExe = outputExe.substr(0, dot);
                 outputExe += ".exe";
             }
-            return bundleFile(entryScript, outputExe, isGui, iconPath) ? 0 : 1;
+            if (sawStatic && sawDynamic) {
+                std::cerr << "Error: --static and --dynamic are mutually exclusive." << std::endl;
+                return 1;
+            }
+            dllOpts.embedDlls = sawStatic;
+            return bundleFile(entryScript, outputExe, isGui, iconPath, dllOpts) ? 0 : 1;
         }
         else if (cmd == "permissions" || cmd == "perm") {
             if (argc < 3) {
@@ -1137,8 +1212,10 @@ int cli_main(int argc, char* argv[]) {
                 else if (arg == "--no-contracts") g_disableContracts = true;
                 else if (arg == "--no-typecheck") g_disableTypeCheck = true;
                 else if (arg == "--watch" || arg == "-w") isWatchMode = true;
+                else if (parseDllOption(arg, argc, argv, i)) {}
                 else g_scriptArgs.push_back(arg);
             }
+            DllResolver::setScriptDir(parentDirOf(scriptPath));
             
             if (isWatchMode) {
                 std::vector<std::string> watchArgs;
@@ -1191,10 +1268,13 @@ int cli_main(int argc, char* argv[]) {
                     BytecodeCompiler::suppressWarnings = true;
                 } else if (parseSecurityOption(arg)) {
                     // Security option processed
+                } else if (parseDllOption(arg, argc, argv, i)) {
+                    // --dll-path processed
                 } else {
                     g_scriptArgs.push_back(arg);
                 }
             }
+            DllResolver::setScriptDir(parentDirOf(cmd));
 
             if (isWatchMode) {
                 std::vector<std::string> watchArgs;
@@ -1203,6 +1283,7 @@ int cli_main(int argc, char* argv[]) {
                 if (g_disableContracts) watchArgs.push_back("--no-contracts");
                 if (g_disableTypeCheck) watchArgs.push_back("--no-typecheck");
                 if (g_noWarnings) watchArgs.push_back("--no-warnings");
+                for (const auto& d : DllResolver::cliSearchDirs()) watchArgs.push_back("--dll-path=" + d);
                 for (const auto& a : g_scriptArgs) watchArgs.push_back(a);
                 runWatch(cmd, watchArgs);
                 return 0;

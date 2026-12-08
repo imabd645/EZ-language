@@ -8,6 +8,21 @@ Until then, minor versions may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+- `--dll-path <dir>` (repeatable) and the `EZ_DLL_PATH` environment variable:
+  extra directories searched by `os_load_lib` before the system loader
+- `os_load_lib` now also searches the script's directory, the interpreter's
+  directory, and a `dlls/` folder in each; a missing extension is completed
+- `ez bundle --static` embeds the native libraries a program loads (found by
+  scanning string literals, plus any `--dll <file>`) in the executable;
+  `--dynamic` (the default) leaves them to be found at run time
+- `ez bundle --dll-path <dir>` searches `<dir>` at bundle time and bakes it
+  into the executable as a run-time search directory
+
+### Changed
+- On Windows a resolved library path is loaded with
+  `LOAD_WITH_ALTERED_SEARCH_PATH`, so its sibling DLLs are found
+
 ## [5.4.0] - 2026-11-16
 
 ### Added

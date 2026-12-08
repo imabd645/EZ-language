@@ -1,5 +1,7 @@
 #include "FFIInternal.h"
 #include "runtime/SecurityPolicy.h"
+#include "utils/DllResolver.h"
+#include <filesystem>
 
 // ============================================================================
 // Loading libraries and calling into them.
@@ -139,11 +141,19 @@ void registerFFICall(RuntimeContext& interp) {
             if (!args[0].isString()) return Value();
             std::string libName = args[0].asString();
             if (!SecurityPolicy::checkFFI(interp, libName)) return Value();
+            // --dll-path / EZ_DLL_PATH / bundled (--static) / script and exe
+            // directories, then the OS loader. See utils/DllResolver.h.
+            std::string target = DllResolver::resolve(libName);
 #ifdef _WIN32
-            HMODULE handle = LoadLibraryA(libName.c_str());
+            // A resolved file path loads with its own directory on the search
+            // path, so a DLL that depends on a sibling DLL finds it there.
+            // (LOAD_WITH_ALTERED_SEARCH_PATH is only valid for absolute paths.)
+            DWORD flags = std::filesystem::path(target).is_absolute()
+                              ? LOAD_WITH_ALTERED_SEARCH_PATH : 0;
+            HMODULE handle = LoadLibraryExA(target.c_str(), NULL, flags);
             return Value((long long)(reinterpret_cast<uintptr_t>(handle)));
 #else
-            void* handle = dlopen(libName.c_str(), RTLD_LAZY);
+            void* handle = dlopen(target.c_str(), RTLD_LAZY);
             return Value((long long)(reinterpret_cast<uintptr_t>(handle)));
 #endif
         }));

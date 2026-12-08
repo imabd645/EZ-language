@@ -15,8 +15,20 @@ elseif(MODE STREQUAL "command_help")
     set(args bundle --help)
     set(expected_output "Usage: ez bundle")
 elseif(MODE STREQUAL "doc")
-    set(args doc os_alloc)
-    set(expected_output "Signature.*os_alloc.*integer")
+    set(args doc color)
+    set(expected_output "Signature: color")
+    set(expected_extra "color\\(14\\)")
+elseif(MODE STREQUAL "doc_alias")
+    set(args doc get_os)
+    set(expected_output "Signature: os\\(\\)")
+    set(expected_extra "get_os\\(\\)")
+elseif(MODE STREQUAL "doc_class")
+    set(args doc Atomic)
+    set(expected_output "Methods:")
+elseif(MODE STREQUAL "doc_file_class")
+    set(args doc File)
+    set(expected_output "Method: readLine")
+    set(expected_extra "Static: File.exists")
 elseif(MODE STREQUAL "help_builtin")
     set(args help os_alloc)
     set(expected_output "Signature.*os_alloc.*integer")
@@ -81,7 +93,9 @@ else()
     message(FATAL_ERROR "Unknown CLI smoke test mode: ${MODE}")
 endif()
 
-if(MODE STREQUAL "doc" OR MODE STREQUAL "help_builtin" OR
+if(MODE STREQUAL "doc" OR MODE STREQUAL "doc_alias" OR
+   MODE STREQUAL "doc_class" OR MODE STREQUAL "doc_file_class" OR
+   MODE STREQUAL "help_builtin" OR
    MODE STREQUAL "doc_list" OR MODE STREQUAL "unknown_doc" OR
    MODE STREQUAL "user_doc" OR MODE STREQUAL "missing_user_doc" OR
    MODE STREQUAL "doctor" OR MODE STREQUAL "explain" OR
@@ -110,6 +124,12 @@ if(NOT output MATCHES "${expected_output}")
 endif()
 if(DEFINED expected_extra AND NOT output MATCHES "${expected_extra}")
     message(FATAL_ERROR "Expected additional output matching '${expected_extra}'\n${output}")
+endif()
+if(MODE STREQUAL "doc" OR MODE STREQUAL "doc_alias" OR
+   MODE STREQUAL "doc_class" OR MODE STREQUAL "doc_file_class")
+    if(output MATCHES "###|\\*\\*|```|\\|---\\|")
+        message(FATAL_ERROR "Builtin documentation contains raw Markdown syntax\n${output}")
+    endif()
 endif()
 
 if(MODE STREQUAL "repl")

@@ -66,13 +66,42 @@ code = system("echo Hello from EZ")
 
 **Source**: `src/builtins/core/Core.cpp`
 
+### eval
+
+**Signature**: `eval(source: string) -> any`
+
+**Return**: The value of the evaluated EZ source.
+
+**Notes**: Evaluates source in the current interpreter context. Treat the
+argument as executable code, not as data.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+result = eval("1 + 2")
+```
+
+**Source**: `src/builtins/core/Core.cpp`
+
+### persist
+
+**Signature**: `persist(...args: any[]) -> nil`
+
+**Status**: Removed in EZ 5.5.0. This compatibility stub raises an error when
+called; persistence must be implemented explicitly by the program.
+
+**Tier**: Confirmed
+
+**Source**: `src/builtins/core/Core.cpp`
+
 ---
 
 ## I/O Builtins
 
-### input
+### input / __input__
 
-**Signature**: `input(prompt?: string) -> string`
+**Signature**: `input(prompt?: string) -> string`, `__input__() -> string`
 
 **Return**: User input as string
 
@@ -84,6 +113,8 @@ name = input("Enter your name: ")
 ```
 
 **Source**: `src/builtins/io/IO.cpp`
+
+**Internal alias**: `__input__()` reads one line without displaying a prompt.
 
 ### print
 
@@ -1398,6 +1429,41 @@ json = to_json({"text": s})
 
 **Source**: `src/builtins/data/*.cpp`
 
+### parse_csv
+
+**Signature**: `parse_csv(csv: string) -> dictionary[]`
+
+**Return**: One dictionary per data row. The first CSV row supplies the
+dictionary keys; an empty input returns an empty array.
+
+**Notes**: Quoted fields and doubled quotes inside quoted fields are supported.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+rows = parse_csv("name,age\nAda,36")
+out rows[0]["name"]
+```
+
+**Source**: `src/builtins/data/CSV.cpp`
+
+### to_csv
+
+**Signature**: `to_csv(rows: dictionary[]) -> string`
+
+**Return**: CSV text with a header row derived from the first dictionary's
+keys. Values containing commas, quotes, or newlines are quoted and escaped.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+csv = to_csv([{"name": "Ada", "age": 36}])
+```
+
+**Source**: `src/builtins/data/CSV.cpp`
+
 ### getattr
 
 **Signature**: `getattr(obj: dict|instance, prop: string) -> any`
@@ -2013,6 +2079,136 @@ proc = os_get_proxy_wndproc()
 
 **Source**: `src/builtins/FFI/FFICall.cpp`
 
+### os_ffi_create_callback
+
+**Signature**: `os_ffi_create_callback(argumentTypes: string[], returnType: string, handler: callable) -> integer`
+
+**Return**: Native callback address as an integer.
+
+**Notes**: Argument types support `int`/`i32`, `i8`, `u8`, `i16`, `u16`,
+`u32`, `i64`, `u64`, `f32`/`float`, `f64`/`double`, and `ptr`/`string`.
+Return types support the same set plus `void`. The callback must remain alive
+while native code may call it.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+task increment(value) {
+    give value + 1
+}
+callback = os_ffi_create_callback(["i32"], "i32", increment)
+```
+
+**Source**: `src/builtins/FFI/FFICallback.cpp`
+
+### os_ffi_free_callback
+
+**Signature**: `os_ffi_free_callback(callback: pointer | integer) -> nil`
+
+**Return**: Releases a callback created by `os_ffi_create_callback`.
+
+**Notes**: Stop native calls into the callback before freeing it. Freeing a
+callback while it is executing reports a runtime error.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/FFI/FFICallback.cpp`
+
+### os_is_callback
+
+**Signature**: `os_is_callback(value: pointer | integer) -> bool`
+
+**Return**: Whether the address is a currently tracked callback.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+when os_is_callback(callback) {
+    os_ffi_free_callback(callback)
+}
+```
+
+**Source**: `src/builtins/FFI/FFICallback.cpp`
+
+### os_read_string_ptr_n
+
+**Signature**: `os_read_string_ptr_n(pointer: pointer | integer, maxBytes: number) -> string`
+
+**Return**: A string read up to the first NUL byte or `maxBytes`, whichever
+comes first.
+
+**Notes**: `maxBytes` is an upper bound, not a promise that the whole range is
+readable. Tracked `os_alloc` blocks further limit the read to their remaining
+size.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+text = os_read_string_ptr_n(ptr, 256)
+```
+
+**Source**: `src/builtins/FFI/FFIMemory.cpp`
+
+### os_struct_alloc
+
+**Signature**: `os_struct_alloc(layout: string[]) -> buffer`
+
+**Return**: A zero-initialized buffer sized and padded for the C struct layout.
+
+**Notes**: Supported field types are `i8`, `u8`, `i16`, `u16`, `i32`, `u32`,
+`i64`, `u64`, `f32`, `f64`, and `ptr`. Field order in the array is struct
+field order; native C alignment and trailing padding are applied.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+layout = ["i32", "f64"]
+buffer = os_struct_alloc(layout)
+```
+
+**Source**: `src/builtins/FFI/FFIStruct.cpp`
+
+### os_struct_pack
+
+**Signature**: `os_struct_pack(layout: string[], values: any[], buffer?: buffer) -> buffer`
+
+**Return**: The supplied buffer, or a newly allocated buffer, containing the
+packed struct fields.
+
+**Notes**: Values correspond to layout fields by index. If a buffer is
+provided, it must be large enough for the computed struct size.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+packed = os_struct_pack(["i32", "f64"], [7, 2.5])
+```
+
+**Source**: `src/builtins/FFI/FFIStruct.cpp`
+
+### os_struct_unpack
+
+**Signature**: `os_struct_unpack(layout: string[], source: buffer | pointer | integer) -> any[]`
+
+**Return**: Field values in layout order.
+
+**Notes**: A buffer must be large enough for the computed struct size. Pointer
+reads are unsafe for untracked native memory.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+values = os_struct_unpack(["i32", "f64"], packed)
+```
+
+**Source**: `src/builtins/FFI/FFIStruct.cpp`
+
 ---
 
 ## Concurrency Builtins
@@ -2099,7 +2295,7 @@ fut2 = spawn(|| { while true {} }, true)
 fut3 = spawn(func, { "daemon": true })
 ```
 
-**Source**: `src/builtins/core/GC.cpp`
+**Source**: `src/builtins/core/Concurrency.cpp`
 
 ### await
 
@@ -2439,6 +2635,36 @@ gc_set_thresholds(2000, 10000)
 
 **Source**: `src/builtins/core/GC.cpp`
 
+### gc_tracked
+
+**Signature**: `gc_tracked() -> integer`
+
+**Return**: Number of objects currently tracked by the cycle collector.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+out gc_tracked()
+```
+
+**Source**: `src/builtins/core/GC.cpp`
+
+### gc_cycles_collected
+
+**Signature**: `gc_cycles_collected() -> integer`
+
+**Return**: Cumulative number of cycles collected by the cycle collector.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+out gc_cycles_collected()
+```
+
+**Source**: `src/builtins/core/GC.cpp`
+
 ### exit
 
 **Signature**: `exit(code?: number) -> nil`
@@ -2497,15 +2723,15 @@ e = Exception()
 e.init("Something went wrong")
 ```
 
-**Source**: `src/builtins/core/GC.cpp`
+**Source**: `src/builtins/core/Exceptions.cpp`
 
 ---
 
 ## Console Builtins
 
-### clear
+### clear / console_clear
 
-**Signature**: `clear() -> nil`
+**Signature**: `clear() -> nil`, `console_clear() -> nil`
 
 **Return**: nil
 
@@ -2518,11 +2744,13 @@ clear()
 
 **Source**: `src/builtins/io/Console.cpp`
 
-### color
+### color / console_color
 
-**Signature**: `color(code: number) -> nil`
+**Signature**: `color(code: number) -> nil`, `console_color(code: number) -> nil`
 
 **Return**: nil
+
+Color codes range from 0 to 15.
 
 **Tier**: Inferred
 
@@ -2533,9 +2761,9 @@ color(14)  // Yellow
 
 **Source**: `src/builtins/io/Console.cpp`
 
-### reset
+### reset / console_reset
 
-**Signature**: `reset() -> nil`
+**Signature**: `reset() -> nil`, `console_reset() -> nil`
 
 **Return**: nil
 
@@ -2548,11 +2776,13 @@ reset()
 
 **Source**: `src/builtins/io/Console.cpp`
 
-### gotoxy
+### gotoxy / console_cursor_pos
 
-**Signature**: `gotoxy(x: number, y: number) -> nil`
+**Signature**: `gotoxy(x: number, y: number) -> nil`, `console_cursor_pos(x: number, y: number) -> nil`
 
 **Return**: nil
+
+Coordinates are zero-based.
 
 **Tier**: Inferred
 
@@ -2563,11 +2793,13 @@ gotoxy(10, 5)
 
 **Source**: `src/builtins/io/Console.cpp`
 
-### getch
+### getch / console_read_key
 
-**Signature**: `getch() -> string`
+**Signature**: `getch() -> string`, `console_read_key() -> string`
 
 **Return**: Single character string
+
+Blocks until one character is read from the console.
 
 **Tier**: Inferred
 
@@ -2577,6 +2809,1085 @@ c = getch()
 ```
 
 **Source**: `src/builtins/io/Console.cpp`
+
+### console_title / title
+
+**Signature**: `console_title(title: string) -> nil`, `title(title: string) -> nil`
+
+**Return**: nil; sets the terminal or console window title.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+console_title("EZ app")
+```
+
+**Source**: `src/builtins/io/Console.cpp`
+
+### console_hide_cursor
+
+**Signature**: `console_hide_cursor(hide?: bool) -> nil`
+
+**Return**: nil; hides the cursor by default, or shows it when passed `false`.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+console_hide_cursor(true)
+console_hide_cursor(false)
+```
+
+**Source**: `src/builtins/io/Console.cpp`
+
+### console_size
+
+**Signature**: `console_size() -> integer[]`
+
+**Return**: A two-element array `[columns, rows]`. If the terminal size cannot
+be queried, the fallback is `[80, 24]`.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+size = console_size()
+out size[0]
+```
+
+**Source**: `src/builtins/io/Console.cpp`
+
+---
+
+## GUI Builtins (Windows)
+
+The native GUI builtins are registered only on Windows. Window and widget
+handles are numeric values returned by their creation functions; positions and
+sizes are measured in pixels.
+
+### gui_create_window
+
+**Signature**: `gui_create_window(title: string, width: number, height: number) -> handle` or `gui_create_window(title: string, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Window handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_set_title
+
+**Signature**: `gui_set_title(window: handle, title: string) -> nil`
+
+**Return**: Sets the window title.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_resize
+
+**Signature**: `gui_resize(window: handle, width: number, height: number) -> nil`
+
+**Return**: Resizes the window without moving it.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_get_size
+
+**Signature**: `gui_get_size(window: handle) -> number[]`
+
+**Return**: Client-area dimensions as `[width, height]`.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Drawing.cpp`
+
+### gui_get_pos
+
+**Signature**: `gui_get_pos(window: handle) -> number[]`
+
+**Return**: Screen position as `[x, y]`.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_center_window
+
+**Signature**: `gui_center_window(window: handle) -> nil`
+
+**Return**: Centers the window on the screen.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_set_always_on_top
+
+**Signature**: `gui_set_always_on_top(window: handle, enabled: number) -> nil`
+
+**Return**: Enables or disables the topmost window style.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_set_opacity
+
+**Signature**: `gui_set_opacity(window: handle, alpha: number) -> nil`
+
+**Return**: Sets window opacity using an 8-bit alpha value.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_minimize
+
+**Signature**: `gui_minimize(window: handle) -> nil`
+
+**Return**: Minimizes the window.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_maximize
+
+**Signature**: `gui_maximize(window: handle) -> nil`
+
+**Return**: Maximizes the window.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_restore
+
+**Signature**: `gui_restore(window: handle) -> nil`
+
+**Return**: Restores the window from its minimized or maximized state.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_set_icon
+
+**Signature**: `gui_set_icon(window: handle, path: string) -> nil`
+
+**Return**: Sets the window icon from an image file.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_set_min_size
+
+**Signature**: `gui_set_min_size(window: handle, width: number, height: number) -> nil`
+
+**Return**: Sets the minimum track size for the window.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_accept_drop
+
+**Signature**: `gui_accept_drop(window: handle) -> nil`
+
+**Return**: Enables file-drop delivery to the window.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_luminance
+
+**Signature**: `gui_luminance(red: number, green: number, blue: number) -> number`
+
+**Return**: Relative luminance in the range 0 to 1.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_on
+
+**Signature**: `gui_on(handle: number, event: string, callback: callable) -> nil`
+
+**Return**: Registers a callback for a GUI event on a window or widget.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_set_timer
+
+**Signature**: `gui_set_timer(window: handle, intervalMs: number, callback: callable) -> number`
+
+**Return**: Timer identifier.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_kill_timer
+
+**Signature**: `gui_kill_timer(window: handle, timerId: number) -> nil`
+
+**Return**: Stops a timer and removes its callback.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_run
+
+**Signature**: `gui_run() -> nil`
+
+**Return**: Runs the blocking native window message loop.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_process_events
+
+**Signature**: `gui_process_events() -> nil`
+
+**Return**: Processes currently queued window events without waiting.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_create_button
+
+**Signature**: `gui_create_button(parent: handle, text: string, x: number, y: number, width: number, height: number, callback: callable) -> handle`
+
+**Return**: Button widget handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_create_label
+
+**Signature**: `gui_create_label(parent: handle, text: string, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Label widget handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_create_input
+
+**Signature**: `gui_create_input(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Single-line text input handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_create_dropdown
+
+**Signature**: `gui_create_dropdown(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Dropdown widget handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_create_panel
+
+**Signature**: `gui_create_panel(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Child panel handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_create_scroll_panel
+
+**Signature**: `gui_create_scroll_panel(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Scrollable child panel handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_set_scroll_range
+
+**Signature**: `gui_set_scroll_range(panel: handle, horizontalMax: number, verticalMax: number) -> nil`
+
+**Return**: Sets the scrollable range for both axes.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_clear_widgets
+
+**Signature**: `gui_clear_widgets(parent: handle) -> nil`
+
+**Return**: Destroys all child widgets of the specified parent.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_create_tabs
+
+**Signature**: `gui_create_tabs(parent: handle, x: number, y: number, width: number, height: number, callback: callable) -> handle`
+
+**Return**: Tab control handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_add_tab
+
+**Signature**: `gui_add_tab(tabs: handle, title: string) -> nil`
+
+**Return**: Adds a tab to the control.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_get_tab_selected
+
+**Signature**: `gui_get_tab_selected(tabs: handle) -> number`
+
+**Return**: Selected tab index, or -1 when none is selected.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_show
+
+**Signature**: `gui_show(handle: number) -> nil`
+
+**Return**: Shows and raises the window or widget.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_hide
+
+**Signature**: `gui_hide(handle: number) -> nil`
+
+**Return**: Hides the window or widget.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_add_dropdown_item
+
+**Signature**: `gui_add_dropdown_item(dropdown: handle, text: string) -> nil`
+
+**Return**: Adds an option to a dropdown.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_get_dropdown_selected
+
+**Signature**: `gui_get_dropdown_selected(dropdown: handle) -> string`
+
+**Return**: Selected option text, or an empty string when no item is selected.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Core.cpp`
+
+### gui_create_textarea
+
+**Signature**: `gui_create_textarea(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Multiline text area handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_groupbox
+
+**Signature**: `gui_create_groupbox(parent: handle, title: string, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Group box handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_separator
+
+**Signature**: `gui_create_separator(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Horizontal separator widget handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_tooltip
+
+**Signature**: `gui_set_tooltip(handle: number, text: string) -> nil`
+
+**Return**: Attaches a tooltip to a widget.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_color
+
+**Signature**: `gui_set_color(handle: number, backgroundRed: number, backgroundGreen: number, backgroundBlue: number, textRed: number, textGreen: number, textBlue: number) -> nil`
+
+**Return**: Sets widget background and text colors using RGB components.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_font
+
+**Signature**: `gui_set_font(handle: number, name: string, size: number) -> nil`
+
+**Return**: Sets the widget font.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_value
+
+**Signature**: `gui_set_value(handle: number, value: string) -> nil`
+
+**Return**: Sets a widget's displayed text.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_get_value
+
+**Signature**: `gui_get_value(handle: number) -> string`
+
+**Return**: Current widget text as UTF-8.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_callback
+
+**Signature**: `gui_set_callback(handle: number, callback: callable) -> nil`
+
+**Return**: Registers the widget's legacy callback.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_pos
+
+**Signature**: `gui_set_pos(handle: number, x: number, y: number, width: number, height: number) -> nil`
+
+**Return**: Sets widget position and dimensions.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_enabled
+
+**Signature**: `gui_set_enabled(handle: number, enabled: number) -> nil`
+
+**Return**: Enables or disables a widget; use 1 to enable and 0 to disable.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_checkbox
+
+**Signature**: `gui_create_checkbox(parent: handle, text: string, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Checkbox widget handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_radio
+
+**Signature**: `gui_create_radio(parent: handle, text: string, x: number, y: number, width: number, height: number, groupStart: number) -> handle`
+
+**Return**: Radio button handle. Set `groupStart` to 1 for the first button in a group.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_get_checked
+
+**Signature**: `gui_get_checked(handle: number) -> number`
+
+**Return**: Native checkbox or radio check state.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_checked
+
+**Signature**: `gui_set_checked(handle: number, state: number) -> nil`
+
+**Return**: Sets the checkbox or radio check state.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_slider
+
+**Signature**: `gui_create_slider(parent: handle, x: number, y: number, width: number, height: number, min: number, max: number) -> handle`
+
+**Return**: Slider widget handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_get_slider
+
+**Signature**: `gui_get_slider(handle: number) -> number`
+
+**Return**: Current slider position.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_slider
+
+**Signature**: `gui_set_slider(handle: number, value: number) -> nil`
+
+**Return**: Sets the slider position.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_progress
+
+**Signature**: `gui_create_progress(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Progress bar handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_progress
+
+**Signature**: `gui_set_progress(handle: number, value: number) -> nil`
+
+**Return**: Sets the progress position.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_progress_range
+
+**Signature**: `gui_set_progress_range(handle: number, min: number, max: number) -> nil`
+
+**Return**: Sets the progress bar range.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_listview
+
+**Signature**: `gui_create_listview(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Report-style list view handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_listview_add_column
+
+**Signature**: `gui_listview_add_column(list: handle, title: string, width: number) -> nil`
+
+**Return**: Adds a left-aligned column to a list view.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_listview_add_row
+
+**Signature**: `gui_listview_add_row(list: handle, values: string[]) -> number`
+
+**Return**: Inserted row index, or nil if the values are invalid or empty.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_listview_clear
+
+**Signature**: `gui_listview_clear(list: handle) -> nil`
+
+**Return**: Removes all rows from a list view.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_listview_get_selected
+
+**Signature**: `gui_listview_get_selected(list: handle) -> number`
+
+**Return**: Selected row index, or -1 when no row is selected.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_listview_get_row
+
+**Signature**: `gui_listview_get_row(list: handle, row: number) -> string[]`
+
+**Return**: Text in the specified row, in column order.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_listview_remove_row
+
+**Signature**: `gui_listview_remove_row(list: handle, row: number) -> nil`
+
+**Return**: Removes the specified row.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_treeview
+
+**Signature**: `gui_create_treeview(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Tree view handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_treeview_add
+
+**Signature**: `gui_treeview_add(tree: handle, parentItem: number, text: string) -> number`
+
+**Return**: Native tree item handle. Pass 0 as `parentItem` to add a root item.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_treeview_get_selected
+
+**Signature**: `gui_treeview_get_selected(tree: handle) -> string`
+
+**Return**: Selected item text, or an empty string when no item is selected.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_treeview_clear
+
+**Signature**: `gui_treeview_clear(tree: handle) -> nil`
+
+**Return**: Removes all tree items.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_datepicker
+
+**Signature**: `gui_create_datepicker(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Date-picker widget handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_datepicker_get
+
+**Signature**: `gui_datepicker_get(handle: number) -> number[]`
+
+**Return**: Date as `[year, month, day]`.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_datepicker_set
+
+**Signature**: `gui_datepicker_set(handle: number, year: number, month: number, day: number) -> nil`
+
+**Return**: Sets the selected date.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_spinner
+
+**Signature**: `gui_create_spinner(parent: handle, x: number, y: number, width: number, height: number, min: number, max: number) -> handle`
+
+**Return**: Numeric spinner handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_spinner_get
+
+**Signature**: `gui_spinner_get(handle: number) -> number`
+
+**Return**: Current spinner value.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_spinner_set
+
+**Signature**: `gui_spinner_set(handle: number, value: number) -> nil`
+
+**Return**: Sets the spinner value.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_image
+
+**Signature**: `gui_create_image(parent: handle, path: string, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Image widget handle. The implementation loads bitmap files.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_image
+
+**Signature**: `gui_set_image(handle: number, path: string) -> nil`
+
+**Return**: Loads and displays a bitmap file in an image widget.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_create_loading_spinner
+
+**Signature**: `gui_create_loading_spinner(parent: handle, x: number, y: number, size: number) -> handle`
+
+**Return**: Animated loading-spinner handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_start_loading_spinner
+
+**Signature**: `gui_start_loading_spinner(handle: number) -> nil`
+
+**Return**: Shows and starts the spinner animation.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_stop_loading_spinner
+
+**Signature**: `gui_stop_loading_spinner(handle: number) -> nil`
+
+**Return**: Stops and hides the spinner animation.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_set_loading_spinner_color
+
+**Signature**: `gui_set_loading_spinner_color(handle: number, red: number, green: number, blue: number) -> nil`
+
+**Return**: Sets the spinner color using RGB components.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Widgets.cpp`
+
+### gui_open_file_dialog
+
+**Signature**: `gui_open_file_dialog(title: string, filter: string) -> string`
+
+**Return**: Selected path, or an empty string if the dialog is cancelled.
+
+**Notes**: `filter` uses the Windows common-dialog filter format, for example
+`"Images\0*.png\0All files\0*.*\0"`.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Dialogs.cpp`
+
+### gui_save_file_dialog
+
+**Signature**: `gui_save_file_dialog(title: string, filter: string) -> string`
+
+**Return**: Selected save path, or an empty string if the dialog is cancelled.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Dialogs.cpp`
+
+### gui_choose_color
+
+**Signature**: `gui_choose_color() -> string`
+
+**Return**: Selected color as `#RRGGBB`, or an empty string if cancelled.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Dialogs.cpp`
+
+### gui_clipboard_get
+
+**Signature**: `gui_clipboard_get() -> string`
+
+**Return**: Clipboard text, or an empty string if unavailable.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Dialogs.cpp`
+
+### gui_clipboard_set
+
+**Signature**: `gui_clipboard_set(text: string) -> bool`
+
+**Return**: true if the text was copied successfully.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Dialogs.cpp`
+
+### gui_begin_draw
+
+**Signature**: `gui_begin_draw(handle: number) -> nil`
+
+**Return**: Creates a buffered drawing surface for the window or widget.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Drawing.cpp`
+
+### gui_end_draw
+
+**Signature**: `gui_end_draw(handle: number) -> nil`
+
+**Return**: Copies the buffered drawing surface to the window.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Drawing.cpp`
+
+### gui_clear
+
+**Signature**: `gui_clear(handle: number, red: number, green: number, blue: number) -> nil`
+
+**Return**: Fills the drawing surface with an RGB color.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Drawing.cpp`
+
+### gui_draw_rect
+
+**Signature**: `gui_draw_rect(handle: number, x: number, y: number, width: number, height: number, red: number, green: number, blue: number) -> nil`
+
+**Return**: Fills a rectangle using an RGB color.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Drawing.cpp`
+
+### gui_draw_circle
+
+**Signature**: `gui_draw_circle(handle: number, centerX: number, centerY: number, radius: number, red: number, green: number, blue: number) -> nil`
+
+**Return**: Fills a circle using an RGB color.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Drawing.cpp`
+
+### gui_draw_text
+
+**Signature**: `gui_draw_text(handle: number, text: string, x: number, y: number, size: number, red: number, green: number, blue: number) -> nil`
+
+**Return**: Draws text in Arial using the specified size and RGB color.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Drawing.cpp`
+
+### gui_is_key_down
+
+**Signature**: `gui_is_key_down(keyCode: number) -> number`
+
+**Return**: 1 if the Windows virtual key is down; otherwise 0.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Drawing.cpp`
+
+### gui_create_menubar
+
+**Signature**: `gui_create_menubar(window: handle) -> number`
+
+**Return**: Native menu handle attached to the window.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
+
+### gui_add_menu
+
+**Signature**: `gui_add_menu(parentMenu: number, title: string) -> number`
+
+**Return**: Handle for the new submenu.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
+
+### gui_add_menu_item
+
+**Signature**: `gui_add_menu_item(menu: number, title: string) -> number`
+
+**Return**: Command ID for the new menu item; pass it to `gui_set_menu_callback`.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
+
+### gui_add_menu_separator
+
+**Signature**: `gui_add_menu_separator(menu: number) -> nil`
+
+**Return**: Adds a separator to the menu.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
+
+### gui_set_menu_callback
+
+**Signature**: `gui_set_menu_callback(commandId: number, callback: callable) -> nil`
+
+**Return**: Registers the callback invoked for a menu command.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
+
+### gui_create_context_menu
+
+**Signature**: `gui_create_context_menu() -> number`
+
+**Return**: New native context-menu handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
+
+### gui_show_context_menu
+
+**Signature**: `gui_show_context_menu(menu: number, x: number, y: number) -> nil`
+
+**Return**: Displays the context menu at the specified client coordinates.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
+
+### gui_create_statusbar
+
+**Signature**: `gui_create_statusbar(parent: handle) -> handle`
+
+**Return**: Status-bar widget handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
+
+### gui_set_status_text
+
+**Signature**: `gui_set_status_text(statusbar: handle, text: string) -> nil`
+
+**Return**: Sets the status-bar text.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
+
+### gui_create_toolbar
+
+**Signature**: `gui_create_toolbar(parent: handle, x: number, y: number, width: number, height: number) -> handle`
+
+**Return**: Toolbar widget handle.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
+
+### gui_add_toolbar_button
+
+**Signature**: `gui_add_toolbar_button(toolbar: handle, text: string, callback: callable) -> nil`
+
+**Return**: Adds a toolbar button with a callback.
+
+**Tier**: Inferred
+
+**Source**: `src/gui/GUI_Menu.cpp`
 
 ---
 
@@ -2611,6 +3922,36 @@ decoded = url_decode(encoded)
 ```
 
 **Source**: `src/builtins/net/Net.cpp`
+
+### urlEncode
+
+**Signature**: `urlEncode(value: string) -> string`
+
+**Return**: Form-style URL-encoded string; spaces become `+`.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+encoded = urlEncode("hello world")
+```
+
+**Source**: `src/builtins/string/Encoding.cpp`
+
+### urlDecode
+
+**Signature**: `urlDecode(value: string) -> string`
+
+**Return**: Form-style URL-decoded string; `+` becomes a space.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+decoded = urlDecode("hello+world")
+```
+
+**Source**: `src/builtins/string/Encoding.cpp`
 
 ### http_get
 
@@ -2679,14 +4020,266 @@ parsed = http_parse_request("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
 
 ---
 
+## Test and Model Diagnostic Builtins
+
+### assert
+
+**Signature**: `assert(condition: any, message?: string) -> nil`
+
+**Return**: nil when the condition is truthy. Otherwise throws
+`AssertionError`, optionally including the message.
+
+**Tier**: Confirmed (`Test/test_integers.ez` and other tests)
+
+**Example**:
+```ez
+assert(2 + 2 == 4, "addition")
+```
+
+**Source**: `src/testing/TestRunner.cpp`
+
+### ez_register_test
+
+**Signature**: `ez_register_test(name: string, body: closure) -> nil`
+
+**Return**: Registers a named test closure when running in test mode; otherwise
+does nothing.
+
+**Tier**: Inferred
+
+**Source**: `src/testing/TestRunner.cpp`
+
+### audit
+
+**Signature**: `audit(instance: instance) -> dictionary[]`
+
+**Return**: Audit entries with `field`, `old`, `new`, `via`, and `timestamp`
+fields. The instance must use `@audited`.
+
+**Tier**: Inferred
+
+**Source**: `src/vm/BytecodeVM.cpp`
+
+### audit_clear
+
+**Signature**: `audit_clear(instance: instance) -> nil`
+
+**Return**: Clears the instance audit log, if it has one.
+
+**Tier**: Inferred
+
+**Source**: `src/vm/BytecodeVM.cpp`
+
+### audit_since
+
+**Signature**: `audit_since(instance: instance, timestamp: number) -> dictionary[]`
+
+**Return**: Audit entries whose timestamp is greater than or equal to the
+provided value. The instance must use `@audited`.
+
+**Tier**: Inferred
+
+**Source**: `src/vm/BytecodeVM.cpp`
+
+### snapshot
+
+**Signature**: `snapshot(instance: instance) -> dictionary`
+
+**Return**: Shallow copy of the instance properties. The instance must use
+`@snapshot`.
+
+**Tier**: Confirmed (`Test/HandwrittenTests/decorator_59_snapshot_edge.ez`)
+
+**Example**:
+```ez
+saved = snapshot(value)
+```
+
+**Source**: `src/vm/BytecodeVM.cpp`
+
+### rollback
+
+**Signature**: `rollback(instance: instance, saved: dictionary) -> nil`
+
+**Return**: Restores the supplied properties from a snapshot. Requires
+`@snapshot`; properties created after the snapshot are not deleted.
+
+**Tier**: Confirmed (`Test/HandwrittenTests/decorator_59_snapshot_edge.ez`)
+
+**Example**:
+```ez
+rollback(value, saved)
+```
+
+**Source**: `src/vm/BytecodeVM.cpp`
+
+### snapshot_diff
+
+**Signature**: `snapshot_diff(before: dictionary, after: dictionary) -> dictionary`
+
+**Return**: Dictionary of changed fields, each containing `was` and `now`
+values. Fields are compared by their string representations. Fields present
+only in `before` are not included.
+
+**Tier**: Confirmed (`Test/HandwrittenTests/decorator_59_snapshot_edge.ez`)
+
+**Example**:
+```ez
+changes = snapshot_diff(before, after)
+```
+
+**Source**: `src/vm/BytecodeVM.cpp`
+
+## Internal and Diagnostic Builtins
+
+Names beginning with `__` are registered for runtime diagnostics, compatibility,
+or implementation support. They are documented here for completeness but are
+internal interfaces and may change without notice.
+
+### __engine_info
+
+**Signature**: `__engine_info() -> dictionary`
+
+**Return**: Runtime metadata including version, engine, platform, architecture,
+pointer size, endianness, and compiler.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/VM.cpp`
+
+### __gc_is_enabled
+
+**Signature**: `__gc_is_enabled() -> bool`
+
+**Return**: Whether cycle collection is enabled.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/GC.cpp`
+
+### __gc_stats
+
+**Signature**: `__gc_stats() -> dictionary`
+
+**Return**: A snapshot with `tracked`, `cycles`, and `enabled` fields.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/GC.cpp`
+
+### __process_cwd
+
+**Signature**: `__process_cwd() -> string`
+
+**Return**: Current working directory, or an empty string if it cannot be read.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/Process.cpp`
+
+### __process_pid
+
+**Signature**: `__process_pid() -> integer`
+
+**Return**: Process identifier of the running interpreter.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/Process.cpp`
+
+### __stack_trace
+
+**Signature**: `__stack_trace() -> array`
+
+**Return**: Current VM stack frames as runtime frame records.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/VM.cpp`
+
+### __vm_current_depth
+
+**Signature**: `__vm_current_depth() -> integer`
+
+**Return**: Current VM call depth.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/VM.cpp`
+
+### __vm_get_max_instructions
+
+**Signature**: `__vm_get_max_instructions() -> number`
+
+**Return**: Configured maximum instruction count for the current VM.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/VM.cpp`
+
+### __vm_set_max_instructions
+
+**Signature**: `__vm_set_max_instructions(limit: number) -> bool`
+
+**Return**: true after updating the VM instruction limit.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/VM.cpp`
+
+### __vm_get_max_recursion_depth
+
+**Signature**: `__vm_get_max_recursion_depth() -> integer`
+
+**Return**: Configured maximum recursion depth for the current VM.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/VM.cpp`
+
+### __vm_set_max_recursion_depth
+
+**Signature**: `__vm_set_max_recursion_depth(depth: number) -> bool`
+
+**Return**: true after updating the recursion-depth limit. Values below one
+are clamped to one.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/VM.cpp`
+
+### __vm_instruction_count
+
+**Signature**: `__vm_instruction_count() -> integer`
+
+**Return**: Number of VM instructions executed so far.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/VM.cpp`
+
+### __vm_reset_instruction_count
+
+**Signature**: `__vm_reset_instruction_count() -> bool`
+
+**Return**: true after resetting the current VM instruction counter.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/core/VM.cpp`
+
+---
+
 ## Discrepancies / Needs Review
 
-No discrepancies found between Tier 1 (confirmed) and Tier 2 (inferred) syntax during this documentation pass. All confirmed examples match their C++ registration signatures.
+Entries are marked **Confirmed** only when their call syntax has been observed
+in a repository `.ez` example or test. Other entries are marked **Inferred**
+from their native registration and implementation.
 
 ---
 
 ## Statistics
 
-- **Total Builtins Documented**: 135+
-- **Subsystems**: 13 (Core, IO, Date/Time, Math, String, Data, FFI, Concurrency, Buffer, GC, Console, Net, HTTP)
+- **Registered globals documented**: 313
+- **Subsystems**: 16 (Core, I/O, Date/Time, Math, String, Data, FFI, Concurrency, Buffer, GC, Console, GUI, Network, HTTP, Testing/Model Diagnostics, Internal Diagnostics)
 - **Classes**: 6 (Atomic, Channel, DateTime, Exception, File, Timer)

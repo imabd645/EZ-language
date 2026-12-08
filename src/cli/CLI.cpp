@@ -960,12 +960,139 @@ static std::string lowercaseAscii(std::string value) {
     return value;
 }
 
+static std::string normalizeBuiltinDocName(std::string name) {
+    name = lowercaseAscii(trimDocHeading(std::move(name)));
+    if (name.size() >= 8 && name.compare(name.size() - 8, 8, " (class)") == 0) {
+        name.erase(name.size() - 8);
+    } else if (name.size() >= 6 && name.compare(name.size() - 6, 6, " class") == 0) {
+        name.erase(name.size() - 6);
+    }
+    return trimDocHeading(std::move(name));
+}
+
+static bool sectionHasBuiltinName(const std::string& sectionName, const std::string& name) {
+    const std::string normalizedName = normalizeBuiltinDocName(name);
+    size_t start = 0;
+    while (start <= sectionName.size()) {
+        const size_t separator = sectionName.find('/', start);
+        const size_t end = separator == std::string::npos ? sectionName.size() : separator;
+        if (normalizeBuiltinDocName(sectionName.substr(start, end - start)) == normalizedName) {
+            return true;
+        }
+        if (separator == std::string::npos) break;
+        start = separator + 1;
+    }
+    return false;
+}
+
+static std::string stripMarkdownInline(std::string line) {
+    std::string rendered;
+    rendered.reserve(line.size());
+    for (size_t i = 0; i < line.size();) {
+        if (line.compare(i, 2, "**") == 0) {
+            i += 2;
+        } else if (line[i] == '`') {
+            ++i;
+        } else {
+            rendered += line[i++];
+        }
+    }
+    return rendered;
+}
+
+static void printBuiltinDoc(const std::string& markdown) {
+    std::istringstream input(markdown);
+    std::string line;
+    bool inCodeBlock = false;
+    bool previousLineBlank = true;
+    std::vector<std::string> tableHeaders;
+    auto printBlankLine = [&]() {
+        if (!previousLineBlank) std::cout << '\n';
+        previousLineBlank = true;
+    };
+
+    while (std::getline(input, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("```", 0) == 0) {
+            inCodeBlock = !inCodeBlock;
+            if (!inCodeBlock) printBlankLine();
+            continue;
+        }
+        if (inCodeBlock) {
+            if (line.empty()) {
+                printBlankLine();
+            } else {
+                std::cout << "  " << line << '\n';
+                previousLineBlank = false;
+            }
+            continue;
+        }
+        if (line.rfind("### ", 0) == 0) {
+            printBlankLine();
+            const std::string heading = stripMarkdownInline(line.substr(4));
+            std::cout << heading << '\n' << std::string(heading.size(), '=') << "\n\n";
+            previousLineBlank = true;
+            continue;
+        }
+        if (line == "---") {
+            printBlankLine();
+            continue;
+        }
+        if (!line.empty() && line.front() == '|') {
+            std::vector<std::string> cells;
+            std::string cell;
+            for (size_t i = 1; i < line.size(); ++i) {
+                if (line[i] == '\\' && i + 1 < line.size() && line[i + 1] == '|') {
+                    cell += '|';
+                    ++i;
+                } else if (line[i] == '|') {
+                    cells.push_back(trimDocHeading(std::move(cell)));
+                    cell.clear();
+                } else {
+                    cell += line[i];
+                }
+            }
+            if (!cell.empty()) cells.push_back(trimDocHeading(std::move(cell)));
+            if (cells.empty()) continue;
+            if (std::all_of(line.begin(), line.end(), [](char ch) {
+                    return ch == '|' || ch == '-' || ch == ':' ||
+                           std::isspace(static_cast<unsigned char>(ch));
+                })) {
+                continue;
+            }
+            if (cells[0] == "Method" || cells[0] == "Static") {
+                tableHeaders = std::move(cells);
+                continue;
+            }
+
+            std::cout << "  ";
+            bool firstCell = true;
+            for (size_t i = 0; i < cells.size(); ++i) {
+                if (cells[i].empty()) continue;
+                if (!firstCell) std::cout << "; ";
+                const std::string label = i < tableHeaders.size() ? tableHeaders[i] : "Value";
+                std::cout << label << ": " << stripMarkdownInline(cells[i]);
+                firstCell = false;
+            }
+            std::cout << '\n';
+            previousLineBlank = false;
+            continue;
+        }
+
+        line = stripMarkdownInline(std::move(line));
+        if (trimDocHeading(line).empty()) {
+            printBlankLine();
+        } else {
+            std::cout << line << '\n';
+            previousLineBlank = false;
+        }
+    }
+}
+
 bool showBuiltinDoc(const std::string& name) {
-    const std::string normalizedName = lowercaseAscii(name);
     for (const auto& section : builtinDocSections()) {
-        const std::string normalizedSection = lowercaseAscii(section.name);
-        if (normalizedSection == normalizedName) {
-            std::cout << section.text;
+        if (sectionHasBuiltinName(section.name, name)) {
+            printBuiltinDoc(section.text);
             return true;
         }
     }

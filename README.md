@@ -1570,6 +1570,8 @@ CLI summary (`ez --help`):
 The builtin catalog from [`BUILTINS.md`](BUILTINS.md) is embedded during the
 CMake build, so `ez doc` works without a separate documentation file. In the
 REPL, use `:doc <builtin>`, `:doc <file.ez>:<task>`, or `:doc --list`.
+Builtin entries are rendered as readable terminal text, including indented
+examples and class method details.
 `ez help <builtin>` also opens builtin docs; `ez help builtins` lists all
 documented builtin entries.
 

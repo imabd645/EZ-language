@@ -2,6 +2,8 @@
 #include "runtime/SecurityPolicy.h"
 #include "utils/DllResolver.h"
 #include <filesystem>
+#include <cmath>
+#include <limits>
 
 // ============================================================================
 // Loading libraries and calling into them.
@@ -24,25 +26,46 @@
 // register undefined, so reading the result as 64 bits gives garbage -- e.g. a
 // returned -7 read back as 4294967289. Told the true type (ffi_type_sint32),
 // libffi sign-extends it to the register width and the read is correct. Unsigned
-// types are zero-extended. Anything unrecognised (including "int" and "i64")
-// defaults to 64-bit signed, which is what EZ integers are.
-static ffi_type* ffiReturnType(const std::string& t) {
-    if (t == "void")                 return &ffi_type_void;
+// types are zero-extended. "int" remains a signed 64-bit return alias for
+// backward compatibility; unknown names are rejected instead of guessed.
+static bool ffiReturnType(const std::string& t, ffi_type*& type) {
+    if (t == "void")                 type = &ffi_type_void;
     // "float" means a 64-bit double here: EZ's number type IS a double, and the
     // FFI convention (and every existing caller, e.g. lib/db.ez reading
     // sqlite3_column_double as "float") has always treated it that way. Only the
     // explicit "f32" is a 32-bit C float.
-    if (t == "f32")                  return &ffi_type_float;
-    if (t == "float" || t == "double" || t == "f64") return &ffi_type_double;
-    if (t == "i8")                   return &ffi_type_sint8;
-    if (t == "u8")                   return &ffi_type_uint8;
-    if (t == "i16")                  return &ffi_type_sint16;
-    if (t == "u16")                  return &ffi_type_uint16;
-    if (t == "i32")                  return &ffi_type_sint32;
-    if (t == "u32")                  return &ffi_type_uint32;
-    if (t == "u64")                  return &ffi_type_uint64;
-    if (t == "ptr")                  return &ffi_type_pointer;
-    return &ffi_type_sint64; // "int", "i64", and the default
+    else if (t == "f32")             type = &ffi_type_float;
+    else if (t == "float" || t == "double" || t == "f64") type = &ffi_type_double;
+    else if (t == "i8")              type = &ffi_type_sint8;
+    else if (t == "u8")              type = &ffi_type_uint8;
+    else if (t == "i16")             type = &ffi_type_sint16;
+    else if (t == "u16")             type = &ffi_type_uint16;
+    else if (t == "i32")             type = &ffi_type_sint32;
+    else if (t == "u32")             type = &ffi_type_uint32;
+    else if (t == "u64")             type = &ffi_type_uint64;
+    else if (t == "ptr" || t == "string") type = &ffi_type_pointer;
+    else if (t == "int" || t == "i64") type = &ffi_type_sint64;
+    else return false;
+    return true;
+}
+
+enum class FfiArgKind { I8, U8, I16, U16, I32, U32, I64, U64, F32, F64, PTR, STRING };
+
+static bool ffiArgumentType(const std::string& name, ffi_type*& type, FfiArgKind& kind) {
+    if (name == "i8") { type = &ffi_type_sint8; kind = FfiArgKind::I8; }
+    else if (name == "u8") { type = &ffi_type_uint8; kind = FfiArgKind::U8; }
+    else if (name == "i16") { type = &ffi_type_sint16; kind = FfiArgKind::I16; }
+    else if (name == "u16") { type = &ffi_type_uint16; kind = FfiArgKind::U16; }
+    else if (name == "i32" || name == "int") { type = &ffi_type_sint32; kind = FfiArgKind::I32; }
+    else if (name == "u32") { type = &ffi_type_uint32; kind = FfiArgKind::U32; }
+    else if (name == "i64") { type = &ffi_type_sint64; kind = FfiArgKind::I64; }
+    else if (name == "u64") { type = &ffi_type_uint64; kind = FfiArgKind::U64; }
+    else if (name == "f32") { type = &ffi_type_float; kind = FfiArgKind::F32; }
+    else if (name == "float" || name == "double" || name == "f64") { type = &ffi_type_double; kind = FfiArgKind::F64; }
+    else if (name == "ptr") { type = &ffi_type_pointer; kind = FfiArgKind::PTR; }
+    else if (name == "string") { type = &ffi_type_pointer; kind = FfiArgKind::STRING; }
+    else return false;
+    return true;
 }
 
 // The register-sized buffer a libffi call writes its return value into. libffi
@@ -50,6 +73,148 @@ static ffi_type* ffiReturnType(const std::string& t) {
 // correct sign/zero extension for the ffi_type, so the integer members read back
 // directly. float/double are stored at their own width.
 union FfiRet { intptr_t i; uint64_t u; double d; float f; };
+union FfiArgSlot {
+    int8_t i8; uint8_t u8;
+    int16_t i16; uint16_t u16;
+    int32_t i32; uint32_t u32;
+    int64_t i64; uint64_t u64;
+    float f32; double f64;
+    void* ptr;
+};
+
+static bool ffiIntegerValue(const Value& value, int64_t& result) {
+    if (value.isInteger()) {
+        result = value.asInteger();
+        return true;
+    }
+    if (value.isBool()) {
+        result = value.asBool() ? 1 : 0;
+        return true;
+    }
+    if (!value.isFloat()) return false;
+    const double number = value.asFloat();
+    if (!std::isfinite(number) ||
+        number < static_cast<double>(std::numeric_limits<int64_t>::min()) ||
+        number >= -static_cast<double>(std::numeric_limits<int64_t>::min())) {
+        return false;
+    }
+    result = static_cast<int64_t>(number);
+    return true;
+}
+
+static bool ffiStoreArgument(const Value& value, FfiArgKind kind, FfiArgSlot& slot,
+                             std::string& tempString) {
+    int64_t integer = 0;
+    switch (kind) {
+        case FfiArgKind::I8:
+            if (!ffiIntegerValue(value, integer) || integer < INT8_MIN || integer > INT8_MAX) return false;
+            slot.i8 = static_cast<int8_t>(integer); return true;
+        case FfiArgKind::U8:
+            if (!ffiIntegerValue(value, integer) || integer < 0 || integer > UINT8_MAX) return false;
+            slot.u8 = static_cast<uint8_t>(integer); return true;
+        case FfiArgKind::I16:
+            if (!ffiIntegerValue(value, integer) || integer < INT16_MIN || integer > INT16_MAX) return false;
+            slot.i16 = static_cast<int16_t>(integer); return true;
+        case FfiArgKind::U16:
+            if (!ffiIntegerValue(value, integer) || integer < 0 || integer > UINT16_MAX) return false;
+            slot.u16 = static_cast<uint16_t>(integer); return true;
+        case FfiArgKind::I32:
+            if (!ffiIntegerValue(value, integer) || integer < INT32_MIN || integer > INT32_MAX) return false;
+            slot.i32 = static_cast<int32_t>(integer); return true;
+        case FfiArgKind::U32:
+            if (!ffiIntegerValue(value, integer) || integer < 0 || static_cast<uint64_t>(integer) > UINT32_MAX) return false;
+            slot.u32 = static_cast<uint32_t>(integer); return true;
+        case FfiArgKind::I64:
+            if (!ffiIntegerValue(value, integer)) return false;
+            slot.i64 = integer; return true;
+        case FfiArgKind::U64:
+            if (!ffiIntegerValue(value, integer) || integer < 0) return false;
+            slot.u64 = static_cast<uint64_t>(integer); return true;
+        case FfiArgKind::F32:
+            if (!value.isNumber()) return false;
+            slot.f32 = static_cast<float>(value.isInteger() ? value.asInteger() : value.asFloat()); return true;
+        case FfiArgKind::F64:
+            if (!value.isNumber()) return false;
+            slot.f64 = value.isInteger() ? static_cast<double>(value.asInteger()) : value.asFloat(); return true;
+        case FfiArgKind::STRING:
+            if (!value.isString()) return false;
+            tempString = value.asString();
+            slot.ptr = const_cast<char*>(tempString.c_str()); return true;
+        case FfiArgKind::PTR:
+            if (value.isNil()) { slot.ptr = nullptr; return true; }
+            if (value.isString()) {
+                tempString = value.asString();
+                slot.ptr = const_cast<char*>(tempString.c_str());
+                return true;
+            }
+            if (value.isBuffer()) {
+                slot.ptr = value.asBuffer().data();
+                return true;
+            }
+            if (!ffiIntegerValue(value, integer) || integer < 0) return false;
+            slot.ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(integer));
+            return true;
+    }
+    return false;
+}
+
+static void* ffiArgumentAddress(FfiArgSlot& slot, FfiArgKind kind) {
+    switch (kind) {
+        case FfiArgKind::I8: return &slot.i8;
+        case FfiArgKind::U8: return &slot.u8;
+        case FfiArgKind::I16: return &slot.i16;
+        case FfiArgKind::U16: return &slot.u16;
+        case FfiArgKind::I32: return &slot.i32;
+        case FfiArgKind::U32: return &slot.u32;
+        case FfiArgKind::I64: return &slot.i64;
+        case FfiArgKind::U64: return &slot.u64;
+        case FfiArgKind::F32: return &slot.f32;
+        case FfiArgKind::F64: return &slot.f64;
+        case FfiArgKind::PTR:
+        case FfiArgKind::STRING: return &slot.ptr;
+    }
+    return nullptr;
+}
+
+static bool ffiPrepareArguments(RuntimeContext& interp, const std::string& functionName,
+                                const std::vector<Value>& signature,
+                                const std::vector<Value>& values,
+                                std::vector<ffi_type*>& types,
+                                std::vector<void*>& addresses,
+                                std::vector<FfiArgSlot>& slots,
+                                std::vector<std::string>& tempStrings) {
+    if (signature.size() != values.size()) {
+        interp.runtimeError(functionName + ": signature declares " + std::to_string(signature.size()) +
+                            " arguments but received " + std::to_string(values.size()), 0, "");
+        return false;
+    }
+
+    types.resize(signature.size());
+    addresses.resize(signature.size());
+    slots.resize(signature.size());
+    tempStrings.resize(signature.size());
+    for (size_t i = 0; i < signature.size(); ++i) {
+        if (!signature[i].isString()) {
+            interp.runtimeError(functionName + ": argument type at index " + std::to_string(i) +
+                                " must be a string", 0, "");
+            return false;
+        }
+        const std::string typeName = signature[i].asString();
+        FfiArgKind kind;
+        if (!ffiArgumentType(typeName, types[i], kind)) {
+            interp.runtimeError(functionName + ": unsupported argument type '" + typeName +
+                                "' at index " + std::to_string(i), 0, "");
+            return false;
+        }
+        if (!ffiStoreArgument(values[i], kind, slots[i], tempStrings[i])) {
+            interp.runtimeError(functionName + ": argument " + std::to_string(i) +
+                                " is incompatible with type '" + typeName + "'", 0, "");
+            return false;
+        }
+        addresses[i] = ffiArgumentAddress(slots[i], kind);
+    }
+    return true;
+}
 
 // Turn a completed FfiRet into an EZ Value according to the declared return type.
 static Value ffiReadReturn(const std::string& retType, const FfiRet& r) {
@@ -220,7 +385,11 @@ void registerFFICall(RuntimeContext& interp) {
                 argValues[i] = &cArgs[i];
             }
 
-            ffi_type* rType = ffiReturnType(retType);
+            ffi_type* rType = nullptr;
+            if (!ffiReturnType(retType, rType)) {
+                interp.runtimeError("os_call: unsupported return type '" + retType + "'", 0, "");
+                return Value();
+            }
             FfiRet retBuffer; retBuffer.i = 0;
 
             if (!ffi_call_helper(funcPtr, argc, argTypes.data(), argValues.data(), rType, &retBuffer, interp)) {
@@ -235,7 +404,10 @@ void registerFFICall(RuntimeContext& interp) {
     // proper floating-point register passing.
     interp.defineGlobal("os_call_sig", Value::makeNativeFunction("os_call_sig", -1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (args.size() < 3 || !args[0].isNumber() || !args[1].isString() || !args[2].isArray()) return Value();
+            if (args.size() < 3 || !args[0].isNumber() || !args[1].isString() || !args[2].isArray()) {
+                interp.runtimeError("os_call_sig expects (ptr, returnType, signatureArray, ...args)", 0, "");
+                return Value();
+            }
             void* funcPtr = reinterpret_cast<void*>((uintptr_t)args[0].asNumber());
             if (!funcPtr) {
                 interp.runtimeError("os_call_sig: Null function pointer.", 0, "");
@@ -244,45 +416,23 @@ void registerFFICall(RuntimeContext& interp) {
             
             std::string retType = args[1].asString();
             auto sigArray = args[2].asArray().getElementsCopy();
-            size_t argc = sigArray.size();
-            
-            std::vector<ffi_type*> argTypes(argc);
-            std::vector<void*> argValues(argc);
-            std::vector<intptr_t> iArgs(argc, 0);
-            std::vector<double> fArgs(argc, 0.0);
-            std::vector<float> f32Args(argc, 0.0f);
-            std::vector<std::string> tempStrings(argc);
-            
-            for (size_t i = 0; i < argc; i++) {
-                size_t valIdx = i + 3;
-                if (valIdx >= args.size()) break;
+            std::vector<Value> values(args.begin() + 3, args.end());
+            std::vector<ffi_type*> argTypes;
+            std::vector<void*> argValues;
+            std::vector<FfiArgSlot> slots;
+            std::vector<std::string> tempStrings;
+            if (!ffiPrepareArguments(interp, "os_call_sig", sigArray, values,
+                                     argTypes, argValues, slots, tempStrings))
+                return Value();
 
-                std::string type = sigArray[i].isString() ? sigArray[i].asString() : "ptr";
-
-                if (type == "f32") {
-                    argTypes[i] = &ffi_type_float;
-                    if (args[valIdx].isInteger())    f32Args[i] = (float)args[valIdx].asInteger();
-                    else if (args[valIdx].isNumber()) f32Args[i] = (float)args[valIdx].asFloat();
-                    argValues[i] = &f32Args[i];
-                } else if (type == "float" || type == "double" || type == "f64") {
-                    // A double parameter must land in an XMM register: give it the
-                    // real floating type, not a reinterpreted integer.
-                    argTypes[i] = &ffi_type_double;
-                    if (args[valIdx].isInteger())    fArgs[i] = (double)args[valIdx].asInteger();
-                    else if (args[valIdx].isNumber()) fArgs[i] = args[valIdx].asFloat();
-                    argValues[i] = &fArgs[i];
-                } else {
-                    // Integers marshalled exactly (asInteger(), not a lossy double).
-                    argTypes[i] = &ffi_type_pointer;
-                    iArgs[i] = ffiMarshalIntArg(args[valIdx], tempStrings[i]);
-                    argValues[i] = &iArgs[i];
-                }
+            ffi_type* rType = nullptr;
+            if (!ffiReturnType(retType, rType)) {
+                interp.runtimeError("os_call_sig: unsupported return type '" + retType + "'", 0, "");
+                return Value();
             }
-
-            ffi_type* rType = ffiReturnType(retType);
             FfiRet retBuffer; retBuffer.i = 0;
 
-            if (!ffi_call_helper(funcPtr, argc, argTypes.data(), argValues.data(), rType, &retBuffer, interp)) {
+            if (!ffi_call_helper(funcPtr, argTypes.size(), argTypes.data(), argValues.data(), rType, &retBuffer, interp)) {
                 return Value();
             }
             return ffiReadReturn(retType, retBuffer);
@@ -304,39 +454,21 @@ void registerFFICall(RuntimeContext& interp) {
             std::string retType  = args[1].asString();
             auto sigArray        = args[2].asArray().getElementsCopy();
             auto userArgs        = args[3].asArray().getElementsCopy();
-            size_t argc          = sigArray.size();
+            std::vector<ffi_type*> argTypes;
+            std::vector<void*> argValues;
+            std::vector<FfiArgSlot> slots;
+            std::vector<std::string> tempStrings;
+            if (!ffiPrepareArguments(interp, "os_call_sig_arr", sigArray, userArgs,
+                                     argTypes, argValues, slots, tempStrings))
+                return Value();
 
-            std::vector<ffi_type*>   argTypes(argc);
-            std::vector<void*>       argValues(argc);
-            std::vector<intptr_t>    iArgs(argc, 0);
-            std::vector<double>      fArgs(argc, 0.0);
-            std::vector<float>       f32Args(argc, 0.0f);
-            std::vector<std::string> tempStrings(argc);
-
-            for (size_t i = 0; i < argc; i++) {
-                std::string type = sigArray[i].isString() ? sigArray[i].asString() : "ptr";
-                const Value& val = (i < userArgs.size()) ? userArgs[i] : Value();
-
-                if (type == "f32") {
-                    argTypes[i]  = &ffi_type_float;
-                    if (val.isInteger())     f32Args[i] = (float)val.asInteger();
-                    else if (val.isNumber()) f32Args[i] = (float)val.asFloat();
-                    argValues[i] = &f32Args[i];
-                } else if (type == "float" || type == "double" || type == "f64") {
-                    argTypes[i]  = &ffi_type_double;
-                    if (val.isInteger())     fArgs[i] = (double)val.asInteger();
-                    else if (val.isNumber()) fArgs[i] = val.asFloat();
-                    argValues[i] = &fArgs[i];
-                } else {
-                    argTypes[i]  = &ffi_type_pointer;
-                    iArgs[i]     = ffiMarshalIntArg(val, tempStrings[i]);
-                    argValues[i] = &iArgs[i];
-                }
+            ffi_type* rType = nullptr;
+            if (!ffiReturnType(retType, rType)) {
+                interp.runtimeError("os_call_sig_arr: unsupported return type '" + retType + "'", 0, "");
+                return Value();
             }
-
-            ffi_type* rType = ffiReturnType(retType);
             FfiRet retBuffer; retBuffer.i = 0;
-            if (!ffi_call_helper(funcPtr, argc, argTypes.data(), argValues.data(), rType, &retBuffer, interp))
+            if (!ffi_call_helper(funcPtr, argTypes.size(), argTypes.data(), argValues.data(), rType, &retBuffer, interp))
                 return Value();
             return ffiReadReturn(retType, retBuffer);
         }));

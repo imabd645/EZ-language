@@ -76,7 +76,9 @@ passed to it at run time: use `EZ_DLL_PATH`.
 
 ## 2. Calling Functions (`os_call` & `os_call_sig`)
 
-The FFI supports automatically inferring C types from EZ types, but you must specify the **Return Type** as a string (e.g., `"int"`, `"void"`, `"ptr"`, `"string"`, `"float"`).
+The FFI cannot infer a C function's signature from an address. `os_call` preserves
+the legacy integer/pointer-slot calling convention; use `os_call_sig` or
+`os_call_sig_arr` when the native function has typed parameters.
 
 ### Basic Inference (`os_call`)
 ```ez
@@ -85,12 +87,30 @@ result = os_call(msgBox, "int", 0, "Hello from EZ!", "FFI Dialog", 0)
 ```
 
 ### Explicit Signatures (`os_call_sig`)
-If automatic inference gets it wrong (e.g., you need to pass an integer as a 64-bit float, or a specific pointer width), you can supply a signature array.
+
+The signature array must contain one recognized type name per argument, and the
+number of values must match it exactly. Integer types are range-checked instead
+of silently truncated. `int` in an argument signature means a C signed 32-bit
+integer; use `i64` for a signed 64-bit integer. `float`/`double`/`f64` mean a
+64-bit double, and `f32` means a 32-bit float. `ptr` accepts a numeric address,
+string, buffer, or `nil`; `string` requires a string and passes its temporary
+NUL-terminated storage for the duration of the call.
+
+Return types support `void`, `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`,
+`u64`, `ptr`, `string`, `f32`, `float`, `double`, and `f64`. For backwards
+compatibility, return type `int` continues to mean a signed 64-bit result;
+declare a C `int` return as `i32`.
 
 ```ez
 // Signature: os_call_sig(funcPtr, returnType, [argTypes...], ...args)
-result = os_call_sig(msgBox, "int", ["ptr", "string", "string", "int"], 0, "Hello", "Title", 0)
+result = os_call_sig(msgBox, "i32", ["ptr", "string", "string", "u32"], 0, "Hello", "Title", 0)
 ```
+
+Prefer the actual C widths in typed signatures, for example
+`["ptr", "i32", "i64"]` for `(void*, int32_t, int64_t)`. Unsupported type names,
+wrong argument counts, incompatible values, and values outside the declared
+integer range are reported as runtime errors before the native function is
+called.
 
 ---
 

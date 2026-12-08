@@ -217,7 +217,7 @@ export task raw_bind_int64(st, idx, v) { give os_call(Fn.bind_int64, "int", st, 
 // pointer, so the value would be passed in a general-purpose register and never
 // reach the XMM register the ABI requires -- SQLite would store garbage.
 export task raw_bind_double(st, idx, v) {
-    give os_call_sig(Fn.bind_double, "int", ["ptr", "ptr", "double"], st, idx, v)
+    give os_call_sig(Fn.bind_double, "i32", ["ptr", "i32", "double"], st, idx, v)
 }
 
 export task raw_bind_text(st, idx, v) {

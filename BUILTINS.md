@@ -1460,7 +1460,7 @@ exists = hasattr(myDict, "name")
 ptr = os_alloc(1024)
 ```
 
-**Source**: `src/builtins/FFI/FFI.cpp`
+**Source**: `src/builtins/FFI/FFIMemory.cpp`
 
 ### os_free
 
@@ -1475,7 +1475,7 @@ ptr = os_alloc(1024)
 os_free(ptr)
 ```
 
-**Source**: `src/builtins/FFI/FFI.cpp`
+**Source**: `src/builtins/FFI/FFIMemory.cpp`
 
 ### os_read_uint64
 
@@ -1880,7 +1880,7 @@ func = os_get_func(handle, "MessageBoxA")
 result = os_call(func, "int", arg1, arg2)
 ```
 
-**Source**: `src/builtins/FFI/FFI.cpp`
+**Source**: `src/builtins/FFI/FFICall.cpp`
 
 ### os_call_sig
 
@@ -1892,10 +1892,34 @@ result = os_call(func, "int", arg1, arg2)
 
 **Example**:
 ```ez
-result = os_call_sig(func, "int", ["int", "int"], arg1, arg2)
+result = os_call_sig(func, "i32", ["i32", "i32"], arg1, arg2)
 ```
 
-**Source**: `src/builtins/FFI/FFI.cpp`
+The typed signature must match the argument count exactly and use recognized
+types (`i8`/`u8` through `i64`/`u64`, `f32`/`f64`, `ptr`, or `string`).
+`int` as an argument type is an alias for `i32`; `float`/`double` are aliases
+for `f64`. Integer arguments are range-checked. The legacy return type `int`
+remains signed 64-bit for compatibility; use `i32` for a C `int` return.
+
+**Source**: `src/builtins/FFI/FFICall.cpp`
+
+### os_call_sig_arr
+
+**Signature**: `os_call_sig_arr(func: integer, retType: string, sig: array, args: array) -> any`
+
+**Return**: Function result with type signature
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+result = os_call_sig_arr(func, "i32", ["i32", "i32"], [arg1, arg2])
+```
+
+It applies the same type validation, width-aware argument marshalling, and
+exact argument-count requirement as `os_call_sig`.
+
+**Source**: `src/builtins/FFI/FFICall.cpp`
 
 ### os_get_proxy_wndproc
 
@@ -1910,7 +1934,7 @@ result = os_call_sig(func, "int", ["int", "int"], arg1, arg2)
 proc = os_get_proxy_wndproc()
 ```
 
-**Source**: `src/builtins/FFI/FFI.cpp`
+**Source**: `src/builtins/FFI/FFICall.cpp`
 
 ---
 

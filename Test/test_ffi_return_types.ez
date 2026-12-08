@@ -47,6 +47,7 @@ f_finalize  = os_get_func(lib, "sqlite3_finalize")
 f_col_int   = os_get_func(lib, "sqlite3_column_int")     # returns 32-bit int
 f_col_int64 = os_get_func(lib, "sqlite3_column_int64")   # returns 64-bit int
 f_col_dbl   = os_get_func(lib, "sqlite3_column_double")  # returns a 64-bit double
+f_bind_int  = os_get_func(lib, "sqlite3_bind_int")      # takes two 32-bit ints
 f_bind_i64  = os_get_func(lib, "sqlite3_bind_int64")     # takes a 64-bit int ARG
 f_close     = os_get_func(lib, "sqlite3_close_v2")
 
@@ -135,8 +136,72 @@ os_call(f_finalize, "int", st)
 # --- os_call_sig parity: same fixes on the typed-signature path ------------
 st = prep("SELECT -7")
 os_call_sig(f_step, "int", ["ptr"], st)
-check("os_call_sig i32 sign-extends", os_call_sig(f_col_int, "i32", ["ptr", "ptr"], st, 0), -7)
+check("os_call_sig i32 sign-extends", os_call_sig(f_col_int, "i32", ["ptr", "i32"], st, 0), -7)
 os_call_sig(f_finalize, "int", ["ptr"], st)
+
+# Typed argument signatures use exact C widths. This catches passing an integer
+# argument as ffi_type_pointer, which happens to share a register on some ABIs
+# but does not describe the declared C function type.
+st = prep("SELECT ?")
+os_call_sig(f_bind_int, "int", ["ptr", "int", "i32"], st, 1, -123)
+os_call_sig(f_step, "int", ["ptr"], st)
+check("os_call_sig passes signed i32 arguments", os_call_sig(f_col_int, "i32", ["ptr", "i32"], st, 0), -123)
+os_call_sig(f_finalize, "int", ["ptr"], st)
+
+st = prep("SELECT ?")
+bindResult = os_call_sig_arr(f_bind_i64, "i32", ["ptr", "i32", "i64"], [st, 1, 9007199254740993])
+check("os_call_sig_arr passes exact i64 arguments", bindResult, 0)
+os_call_sig_arr(f_step, "i32", ["ptr"], [st])
+check("os_call_sig_arr preserves 2^53+1", os_call_sig_arr(f_col_int64, "i64", ["ptr", "i32"], [st, 0]), 9007199254740993)
+os_call_sig_arr(f_finalize, "i32", ["ptr"], [st])
+
+rejected = false
+try {
+    os_call_sig(f_bind_int, "int", ["ptr", "i32", "mystery"], st, 1, 1)
+} catch e {
+    rejected = true
+}
+check("unknown signature type is rejected", rejected, true)
+
+rejected = false
+try {
+    os_call_sig(f_bind_int, "int", ["ptr", "i32", "i32"], st, 1)
+} catch e {
+    rejected = true
+}
+check("signature argument-count mismatch is rejected", rejected, true)
+
+rejected = false
+try {
+    os_call_sig(f_bind_int, "unknown_return", ["ptr", "i32", "i32"], st, 1, 1)
+} catch e {
+    rejected = true
+}
+check("unknown return type is rejected", rejected, true)
+
+rejected = false
+try {
+    os_call_sig(f_bind_int, "int", ["ptr", "i32", "i32"], st, 1, "not a number")
+} catch e {
+    rejected = true
+}
+check("argument type mismatch is rejected", rejected, true)
+
+rejected = false
+try {
+    os_call_sig(f_bind_int, "int", ["ptr", "i32", "i8"], st, 1, 256)
+} catch e {
+    rejected = true
+}
+check("out-of-range narrow integer is rejected", rejected, true)
+
+rejected = false
+try {
+    os_call_sig_arr(f_bind_int, "int", ["ptr", "i32", "i32"], [st, 1])
+} catch e {
+    rejected = true
+}
+check("array call argument-count mismatch is rejected", rejected, true)
 
 os_call(f_close, "int", db)
 

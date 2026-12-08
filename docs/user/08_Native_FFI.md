@@ -2,7 +2,9 @@
 
 EZ provides a raw, highly capable Foreign Function Interface (FFI). It allows you to dynamically load system libraries (`.dll`, `.so`, `.dylib`), allocate memory, execute arbitrary C ABI functions, and define C-compatible structs. 
 
-> **Security Note:** Because the FFI grants raw memory access, it is completely disabled when executing under `--safe` mode unless you explicitly grant the `--allow-ffi` capability.
+> **Security Note:** The FFI grants raw memory access. It is disabled under
+> `--safe` unless `--allow-ffi` is explicitly granted. Crash guards are not a
+> sandbox and do not make untrusted native libraries safe.
 
 ---
 
@@ -148,7 +150,26 @@ os_free(ptr)
 ## 4. Reading and Writing Memory
 
 EZ provides a complete suite of typed memory access functions. 
-> **Safety:** All memory operations are wrapped in safe exception handlers (`SAFE_MEMORY_OP`). If you accidentally read an invalid pointer, it throws a catchable `FFI memory access violation` instead of fatally crashing the interpreter!
+The memory operations use platform crash guards (`SAFE_MEMORY_OP`) and report
+an access fault as a catchable `FFI memory access violation` when the guard can
+recover.
+
+### Protection boundaries
+
+- `os_alloc` blocks are bounds-checked when an access starts inside a tracked
+  block. An access that crosses that block's end is rejected. Other addresses,
+  including pointers returned by native libraries, are not bounds-checked.
+- Crash guards can recover from access violations or memory faults that occur
+  during guarded FFI calls and memory operations. They cannot detect writes
+  that corrupt memory without faulting, nor contain a native function that
+  exits, hangs, deadlocks, corrupts unrelated state, or otherwise damages the
+  process.
+- POSIX builds install process-wide `SIGSEGV` and `SIGBUS` handlers for these
+  guards. A fault outside an active guarded operation is re-raised with the
+  default handler; this is not process isolation and may affect embedders that
+  manage those signals themselves.
+- The FFI runs in the interpreter process. Use only trusted native libraries;
+  isolating untrusted native code requires a separate process.
 
 ### Integer Access
 *   `os_read_uint64(ptr, offset)` / `os_write_uint64(ptr, offset, val)`

@@ -1,8 +1,9 @@
 # Phase 6: FFI allocation safety.
 #
-# os_alloc'd blocks are tracked so that os_free rejects arbitrary/double frees
-# and os_write_* refuse to write past the end of a managed block. Raw pointers
-# from real C libraries stay usable (only the SEH guard applies to those).
+# os_alloc'd blocks are tracked so os_free rejects arbitrary/double frees and
+# reads/writes that overrun a managed block are rejected. Raw pointers from
+# native libraries are usable but are not bounds-checked. Crash guards are not
+# a sandbox or memory-safety guarantee for native code.
 
 out "=== FFI Memory-Safety Test ==="
 
@@ -39,7 +40,23 @@ try {
     os_write_int64(p, 12, 42)
     out "FAIL: out-of-bounds write was NOT rejected"
 } catch e {
-    out "PASS: out-of-bounds write rejected -> " + str(e)
+    when str(e) == "FFI out-of-bounds access on managed allocation" {
+        out "PASS: out-of-bounds write rejected"
+    } other {
+        out "FAIL: out-of-bounds write failed for another reason: " + str(e)
+    }
+}
+
+# Out-of-bounds read from the same tracked block must also be rejected.
+try {
+    os_read_int64(p, 12)
+    out "FAIL: out-of-bounds read was NOT rejected"
+} catch e {
+    when str(e) == "FFI out-of-bounds access on managed allocation" {
+        out "PASS: out-of-bounds read rejected"
+    } other {
+        out "FAIL: out-of-bounds read failed for another reason: " + str(e)
+    }
 }
 
 # os_write_string past the end must be rejected too.
@@ -47,7 +64,11 @@ try {
     os_write_string(p, 10, "this string is far too long for the remaining space")
     out "FAIL: overflowing os_write_string was NOT rejected"
 } catch e {
-    out "PASS: overflowing os_write_string rejected"
+    when str(e) == "FFI out-of-bounds access on managed allocation" {
+        out "PASS: overflowing os_write_string rejected"
+    } other {
+        out "FAIL: os_write_string failed for another reason: " + str(e)
+    }
 }
 
 # Legitimate free, then double-free and arbitrary-free must be rejected.
@@ -57,14 +78,22 @@ try {
     os_free(p)
     out "FAIL: double free was NOT rejected"
 } catch e {
-    out "PASS: double free rejected"
+    when str(e) == "os_free: address was not returned by os_alloc (or already freed)" {
+        out "PASS: double free rejected"
+    } other {
+        out "FAIL: double free failed for another reason: " + str(e)
+    }
 }
 
 try {
     os_free(999999)
     out "FAIL: arbitrary free was NOT rejected"
 } catch e {
-    out "PASS: arbitrary free rejected"
+    when str(e) == "os_free: address was not returned by os_alloc (or already freed)" {
+        out "PASS: arbitrary free rejected"
+    } other {
+        out "FAIL: arbitrary free failed for another reason: " + str(e)
+    }
 }
 
 # Negative allocation size must be rejected.
@@ -72,7 +101,11 @@ try {
     os_alloc(-1)
     out "FAIL: negative os_alloc size was NOT rejected"
 } catch e {
-    out "PASS: negative os_alloc size rejected"
+    when str(e) == "os_alloc: size must be positive" {
+        out "PASS: negative os_alloc size rejected"
+    } other {
+        out "FAIL: negative os_alloc failed for another reason: " + str(e)
+    }
 }
 
 out "=== Done ==="

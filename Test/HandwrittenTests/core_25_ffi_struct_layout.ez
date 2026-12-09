@@ -2,12 +2,12 @@ out "--- Testing Native FFI Struct Layout ---"
 
 layout = ["i8", "i64", "f32", "ptr"]
 expected = [7, -123456789, 3.5]
-address = os_alloc(8)
-when address == 0 {
+addres = os_alloc(8)
+when addres == 0 {
     out "FAIL: Allocation failed"
 } other {
-    values = [expected[0], expected[1], expected[2], os_pointer(address)]
-    packed = os_struct_pack(layout, values)
+    value = [expected[0], expected[1], expected[2], os_pointer(addres)]
+    packed = os_struct_pack(layout, value)
 
     raw = os_alloc(buf_size(packed) + 1)
     when raw == 0 {
@@ -19,7 +19,7 @@ when address == 0 {
         }
 
         unpacked = os_struct_unpack(layout, unaligned)
-        when unpacked[0] == expected[0] and unpacked[1] == expected[1] and unpacked[2] == expected[2] and unpacked[3] == address {
+        when unpacked[0] == expected[0] and unpacked[1] == expected[1] and unpacked[2] == expected[2] and unpacked[3] == addres {
             out "PASS: Native-sized fields round-trip from an unaligned base"
         } other {
             out "FAIL: Struct layout or unaligned access corrupted field values"
@@ -27,8 +27,9 @@ when address == 0 {
 
         os_free(raw)
     }
+    
 
-    os_free(address)
+    os_free(addres)
 }
 
 emptyStruct = os_struct_alloc([])

@@ -1,10 +1,10 @@
 // Demonstration of guarded FFI failures and their limits
 out "=== EZ FFI Safety Demonstration ==="
-
+bad_ptr = 3735928559
 // Invalid function pointers fault inside the guarded native call.
 try {
     out "Deliberately corrupting FFI pointer and calling it..."
-    bad_ptr = 3735928559
+    
     os_call(bad_ptr, "int")
     out "FAIL: Invalid native call returned"
 } catch e {

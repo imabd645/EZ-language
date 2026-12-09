@@ -1,0 +1,63 @@
+out "=== Testing net_select multi-client & multi-message ==="
+lst = await tcp_listen("127.0.0.1", 0)
+p = lst.port()
+
+acceptFut = lst.accept()
+c1 = await tcp_connect("127.0.0.1", p)
+idx0 = await net_select([acceptFut])
+assert(idx0 == 0, "expected acceptFut ready")
+s1 = await acceptFut
+acceptFut = lst.accept()
+
+// Client 1 sends first message
+rf1 = s1.read()
+await c1.write("Abdullah\n")
+idx1 = await net_select([acceptFut, rf1])
+assert(idx1 == 1, "expected c1 read ready, got " + str(idx1))
+msg1 = trim(await rf1)
+assert(msg1 == "Abdullah", "msg1 mismatch: " + msg1)
+await s1.write("hello " + msg1 + "\n")
+rep1 = trim(await c1.read())
+assert(rep1 == "hello Abdullah", "rep1 mismatch: " + rep1)
+out "PASS: client 1 message 1"
+
+// Client 2 connects while Client 1 is idle
+rf1 = s1.read()
+c2Fut = tcp_connect("127.0.0.1", p)
+idx2 = await net_select([acceptFut, rf1])
+assert(idx2 == 0, "expected acceptFut ready for c2, got " + str(idx2))
+s2 = await acceptFut
+c2 = await c2Fut
+acceptFut = lst.accept()
+out "PASS: client 2 connected while client 1 open"
+
+// Client 1 sends second message
+await c1.write("Masood\n")
+rf2 = s2.read()
+idx3 = await net_select([acceptFut, rf1, rf2])
+assert(idx3 == 1, "expected c1 read ready for msg2, got " + str(idx3))
+msg2 = trim(await rf1)
+assert(msg2 == "Masood", "msg2 mismatch: " + msg2)
+await s1.write("hello " + msg2 + "\n")
+rep2 = trim(await c1.read())
+assert(rep2 == "hello Masood", "rep2 mismatch: " + rep2)
+out "PASS: client 1 message 2"
+
+// Client 2 sends message
+await c2.write("EZ\n")
+rf1 = s1.read()
+idx4 = await net_select([acceptFut, rf1, rf2])
+assert(idx4 == 2, "expected c2 read ready, got " + str(idx4))
+msg3 = trim(await rf2)
+assert(msg3 == "EZ", "msg3 mismatch: " + msg3)
+await s2.write("hello " + msg3 + "\n")
+rep3 = trim(await c2.read())
+assert(rep3 == "hello EZ", "rep3 mismatch: " + rep3)
+out "PASS: client 2 message"
+
+c1.close()
+c2.close()
+s1.close()
+s2.close()
+lst.close()
+out "=== All net_03_select tests passed ==="

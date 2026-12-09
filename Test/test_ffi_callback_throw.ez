@@ -35,6 +35,7 @@ enumWindows = FFI.Library.getFunction(user32, "EnumWindows")
 
 # --- 1. runtime error caught inside the callback ----------------------------
 state = {"ran": false, "caught": false, "freeRejected": false}
+ref1 = nil
 cb1 = |hwnd, lparam| {
     state["ran"] = true
     try {

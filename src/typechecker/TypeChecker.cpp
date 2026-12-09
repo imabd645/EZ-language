@@ -157,6 +157,7 @@ void TypeChecker::predeclareLocalTasks(const std::vector<StmtPtr>& statements) {
             sig.returnType = TypeInfo::fromAST(task->returnType);
             sig.isVariadic = task->isVariadic;
             sig.isAsync = task->isAsync;
+            sig.attributes = task->attributes;
             size_t minArgs = 0;
             for (const auto& dv : task->defaultValues) {
                 if (!dv) minArgs++;
@@ -228,6 +229,7 @@ bool TypeChecker::check(const std::vector<StmtPtr>& statements,
             sig.returnType = TypeInfo::fromAST(task->returnType);
             sig.isVariadic = task->isVariadic;
             sig.isAsync = task->isAsync;
+            sig.attributes = task->attributes;
             size_t minArgs = 0;
             for (const auto& dv : task->defaultValues) {
                 if (!dv) minArgs++;
@@ -269,6 +271,7 @@ bool TypeChecker::check(const std::vector<StmtPtr>& statements,
                     for (const auto& p : member.params) methodSig.paramNames.push_back(p);
                     for (const auto& t : member.paramTypes) methodSig.paramTypes.push_back(TypeInfo::fromAST(t));
                     methodSig.returnType = TypeInfo::fromAST(member.typeHint);
+                    methodSig.attributes = member.attributes;
                     size_t methodMinArgs = 0;
                     for (const auto& dv : member.defaultValues) {
                         if (!dv) methodMinArgs++;
@@ -401,6 +404,7 @@ bool TypeChecker::check(const std::vector<StmtPtr>& statements,
                             for (const auto& p : member.params) methodSig.paramNames.push_back(p);
                             for (const auto& t : member.paramTypes) methodSig.paramTypes.push_back(TypeInfo::fromAST(t));
                             methodSig.returnType = TypeInfo::fromAST(member.typeHint);
+                    methodSig.attributes = member.attributes;
                             declareFunction(model->name + "." + member.name, methodSig);
                         } else {
                             TypeInfo propType = TypeInfo::fromAST(member.typeHint);

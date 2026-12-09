@@ -257,6 +257,22 @@ TypeInfo TypeChecker::checkCall(const CallExpr& expr) {
     
     lastCheckedCallSig = sig;
     if (sig) {
+        if (sig->attributes) {
+            if (sig->attributes->removed) {
+                error(expr.callee,
+                      "Call to @removed task '" + name + "': " + sig->attributes->removedMessage);
+            }
+            if (!sig->attributes->throwsTypes.empty() && tryDepth == 0) {
+                std::string joined;
+                for (size_t i = 0; i < sig->attributes->throwsTypes.size(); i++) {
+                    if (i > 0) joined += ", ";
+                    joined += sig->attributes->throwsTypes[i];
+                }
+                warn(expr.callee,
+                     "Task '" + name + "' may throw " + joined + " and is called outside a try block.",
+                     "Wrap the call in a try { ... } catch block.");
+            }
+        }
         FunctionSignature substitutedSig = *sig;
         
         std::unordered_map<std::string, TypeInfo> bindings;

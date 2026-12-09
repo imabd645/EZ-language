@@ -1,4 +1,5 @@
 #include "Parser.h"
+#include <algorithm>
 #include <iostream>
 #include <unordered_set>
 #include "utils/StringHelpers.h"
@@ -28,8 +29,9 @@ static bool applyDeclarationAttribute(ExprPtr expression,
         }
     }
 
-    if (name != "deprecated" && name != "unsafe" &&
-        name != "unstable" && name != "platform") {
+    if (name != "deprecated" && name != "removed" && name != "unsafe" &&
+        name != "unstable" && name != "experimental" && name != "since" &&
+        name != "nodiscard" && name != "throws" && name != "platform") {
         return false;
     }
 
@@ -55,6 +57,20 @@ static bool applyDeclarationAttribute(ExprPtr expression,
         }
         duplicate(!attributes->platform.empty());
         attributes->platform = std::move(detail);
+    } else if (name == "since") {
+        if (!called || arguments.size() != 1 || !stringArgument(0, detail) || detail.empty()) {
+            throw ParseError("@since expects one non-empty version string", expression->line);
+        }
+        duplicate(!attributes->sinceVersion.empty());
+        attributes->sinceVersion = std::move(detail);
+    } else if (name == "throws") {
+        if (!called || arguments.size() != 1 || !stringArgument(0, detail) || detail.empty()) {
+            throw ParseError("@throws expects one non-empty exception type name", expression->line);
+        }
+        if (std::find(attributes->throwsTypes.begin(), attributes->throwsTypes.end(), detail) ==
+            attributes->throwsTypes.end()) {
+            attributes->throwsTypes.push_back(std::move(detail));
+        }
     } else {
         if (called && (arguments.size() != 1 || !stringArgument(0, detail))) {
             throw ParseError("@" + name + " accepts at most one string argument", expression->line);
@@ -63,14 +79,26 @@ static bool applyDeclarationAttribute(ExprPtr expression,
             duplicate(attributes->deprecated);
             attributes->deprecated = true;
             attributes->deprecatedMessage = detail.empty() ? "provide a replacement" : std::move(detail);
+        } else if (name == "removed") {
+            duplicate(attributes->removed);
+            attributes->removed = true;
+            attributes->removedMessage = detail.empty() ? "this API has been removed" : std::move(detail);
         } else if (name == "unsafe") {
             duplicate(attributes->unsafe);
             attributes->unsafe = true;
             attributes->unsafeReason = std::move(detail);
-        } else {
+        } else if (name == "unstable") {
             duplicate(attributes->unstable);
             attributes->unstable = true;
             attributes->unstableReason = std::move(detail);
+        } else if (name == "experimental") {
+            duplicate(attributes->experimental);
+            attributes->experimental = true;
+            attributes->experimentalReason = std::move(detail);
+        } else {
+            duplicate(attributes->nodiscard);
+            attributes->nodiscard = true;
+            attributes->nodiscardReason = std::move(detail);
         }
     }
     return true;

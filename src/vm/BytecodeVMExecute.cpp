@@ -61,6 +61,11 @@ void emitDeclarationWarnings(const BytecodeFunctionPtr& function) {
         if (!attributes->unstableReason.empty()) msg += ": " + attributes->unstableReason;
         emitWarningOnce(keyPrefix + "unstable", msg);
     }
+    if (attributes->experimental && attributes->markWarningEmitted(EZ_WARNING_EXPERIMENTAL)) {
+        std::string msg = "task '" + function->name + "' is marked @experimental";
+        if (!attributes->experimentalReason.empty()) msg += ": " + attributes->experimentalReason;
+        emitWarningOnce(keyPrefix + "experimental", msg);
+    }
     if (!attributes->platform.empty() &&
         attributes->platform != runtimePlatformName() &&
         attributes->markWarningEmitted(EZ_WARNING_PLATFORM)) {
@@ -3537,6 +3542,11 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
 
         if (!bcFunc) {
             runtimeError("Function compilation failed");
+            return false;
+        }
+
+        if (bcFunc->attributes && bcFunc->attributes->removed) {
+            runtimeError("task '" + bcFunc->name + "' has been removed: " + bcFunc->attributes->removedMessage);
             return false;
         }
 

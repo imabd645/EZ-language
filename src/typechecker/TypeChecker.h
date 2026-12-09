@@ -57,6 +57,7 @@ struct FunctionSignature {
     bool isVariadic = false;
     size_t minArgs = 0;
     bool isAsync = false;
+    std::shared_ptr<DeclarationMetadata> attributes;
 };
 
 class TypeChecker {
@@ -113,6 +114,7 @@ private:
     }
 
     int currentDepth = 0;
+    int tryDepth = 0;
     static constexpr int MAX_DEPTH = 100;
 
     struct DepthGuard {

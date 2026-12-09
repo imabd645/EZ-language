@@ -146,6 +146,7 @@ set(SOURCES
     src/builtins/io/File.cpp
     src/builtins/math/Math.cpp
     src/builtins/net/Net.cpp
+    src/builtins/net/Sockets.cpp
     src/builtins/string/String.cpp
     src/builtins/string/Regex.cpp
     src/builtins/string/Encoding.cpp

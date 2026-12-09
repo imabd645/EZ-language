@@ -14,6 +14,7 @@
 #include <thread>
 #include <future>
 #include <algorithm>
+#include <cctype>
 #include <map>
 
 #ifdef _WIN32
@@ -72,6 +73,19 @@ struct RequestState {
   std::string response;
   std::shared_ptr<EZFuture> ezFut;
   struct curl_slist* headers = nullptr;
+  RuntimeContext* interp = nullptr;
+  bool streamToFile = false;
+  bool includeMeta = false;
+  std::shared_ptr<std::ofstream> outStream;
+  std::shared_ptr<std::fstream> fileStream;
+  std::shared_ptr<std::mutex> fileMutex;
+  std::string outFilePath;
+  std::string writeError;
+  uint64_t bytesDownloaded = 0;
+  int64_t totalBytes = -1;
+  Value onProgress;
+  bool hasProgressCallback = false;
+  std::map<std::string, std::string> responseHeaders;
 };
 
 static void check_multi_info();
@@ -95,10 +109,39 @@ static void check_multi_info() {
       long response_code;
       curl_easy_getinfo(easy_handle, CURLINFO_RESPONSE_CODE, &response_code);
       
+      if (state->fileStream && state->fileMutex) {
+        std::lock_guard<std::mutex> lk(*state->fileMutex);
+        state->fileStream->flush();
+      }
+      if (state->outStream) {
+        state->outStream->flush();
+        state->outStream->close();
+        state->outStream.reset();
+      }
+
       if(message->data.result != CURLE_OK) {
         Value err = Value::makeDictionary();
-        err.asDictionaryPtr()->modifyMap([&](auto& m) { m["error"] = Value("Fetch failed: " + std::string(curl_easy_strerror(message->data.result))); });
+        std::string errMsg = !state->writeError.empty()
+            ? state->writeError
+            : ("Fetch failed: " + std::string(curl_easy_strerror(message->data.result)));
+        err.asDictionaryPtr()->modifyMap([&](auto& m) { m["error"] = Value(errMsg); });
         state->ezFut->set(err);
+      } else if (state->streamToFile || state->includeMeta) {
+        Value res = Value::makeDictionary();
+        Value hdrs = Value::makeDictionary();
+        hdrs.asDictionaryPtr()->modifyMap([&](auto& hm) {
+          for (const auto& kv : state->responseHeaders) {
+            hm[kv.first] = Value(kv.second);
+          }
+        });
+        res.asDictionaryPtr()->modifyMap([&](auto& m) {
+          m["status"] = Value(static_cast<double>(response_code));
+          m["bytesWritten"] = Value(static_cast<double>(state->bytesDownloaded));
+          m["file"] = Value(state->outFilePath);
+          m["headers"] = hdrs;
+          m["body"] = state->streamToFile ? Value("") : Value(state->response);
+        });
+        state->ezFut->set(res);
       } else {
         state->ezFut->set(Value(state->response));
       }
@@ -185,6 +228,73 @@ static int handle_socket(CURL *easy, curl_socket_t s, int action, void *userp, v
 static size_t HttpWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
     ((std::string*)userp)->append((char*)contents, size * nmemb);
     return size * nmemb;
+}
+
+static size_t HttpFetchHeaderCallback(char* buffer, size_t size, size_t nitems, void* userp) {
+    size_t total = size * nitems;
+    RequestState* state = static_cast<RequestState*>(userp);
+    std::string line(buffer, total);
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
+        line.pop_back();
+    }
+    auto colon = line.find(':');
+    if (colon != std::string::npos) {
+        std::string key = line.substr(0, colon);
+        std::string val = line.substr(colon + 1);
+        size_t first = val.find_first_not_of(" \t");
+        val = (first == std::string::npos) ? "" : val.substr(first);
+        state->responseHeaders[key] = val;
+
+        std::string lowerKey = key;
+        std::transform(lowerKey.begin(), lowerKey.end(), lowerKey.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (lowerKey == "content-length") {
+            try {
+                state->totalBytes = std::stoll(val);
+            } catch (...) {}
+        }
+    }
+    return total;
+}
+
+static size_t HttpFetchWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
+    size_t total = size * nmemb;
+    RequestState* state = static_cast<RequestState*>(userp);
+    if (state->streamToFile) {
+        if (state->fileStream && state->fileMutex) {
+            std::lock_guard<std::mutex> lk(*state->fileMutex);
+            state->fileStream->write(static_cast<const char*>(contents), static_cast<std::streamsize>(total));
+            if (!(*state->fileStream)) {
+                state->writeError = "Failed writing streamed chunk to File";
+                return 0;
+            }
+        } else if (state->outStream) {
+            state->outStream->write(static_cast<const char*>(contents), static_cast<std::streamsize>(total));
+            if (!(*state->outStream)) {
+                state->writeError = "Failed writing streamed chunk to '" + state->outFilePath + "'";
+                return 0;
+            }
+        }
+    } else {
+        state->response.append(static_cast<const char*>(contents), total);
+    }
+
+    state->bytesDownloaded += total;
+    if (state->hasProgressCallback && state->interp && total > 0) {
+        Value prog = Value::makeDictionary();
+        double pct = (state->totalBytes > 0)
+            ? (static_cast<double>(state->bytesDownloaded) * 100.0 / static_cast<double>(state->totalBytes))
+            : -1.0;
+        prog.asDictionaryPtr()->modifyMap([&](auto& m) {
+            m["loaded"] = Value(static_cast<double>(state->bytesDownloaded));
+            m["total"] = Value(static_cast<double>(state->totalBytes));
+            m["percent"] = Value(pct);
+        });
+        try {
+            state->interp->callFunction(state->onProgress, {prog}, 0, "fetch");
+        } catch (...) {}
+    }
+    return total;
 }
 
 void registerNetBuiltins(RuntimeContext& interp) {
@@ -339,38 +449,119 @@ void registerNetBuiltins(RuntimeContext& interp) {
             
             RequestState* state = new RequestState();
             state->ezFut = ezFut;
+            state->interp = &interp;
             
             std::string method = "GET";
             std::string body;
             long ssl_verify = 1L;
             long ssl_verifyhost = 2L;
+            long timeoutSec = 30L;
             
             if (options.isDictionary()) {
                 auto dictPtr = options.asDictionaryPtr();
-                std::shared_lock<std::shared_mutex> lk(dictPtr->map_mutex);
-                const auto& opts = dictPtr->getMapCopy();
+                const auto opts = dictPtr->getMapCopy();
                 if (opts.count("insecure") && opts.at("insecure").isBool() && opts.at("insecure").asBool()) {
                     ssl_verify = 0L; ssl_verifyhost = 0L;
                 }
                 if (opts.count("method")) method = opts.at("method").toString();
                 if (opts.count("body")) body = opts.at("body").toString();
+                if (opts.count("timeout") && opts.at("timeout").isNumber()) {
+                    long t = static_cast<long>(opts.at("timeout").asNumber());
+                    if (t >= 0) timeoutSec = t;
+                }
+                if ((opts.count("meta") && opts.at("meta").isBool() && opts.at("meta").asBool()) ||
+                    (opts.count("raw") && opts.at("raw").isBool() && opts.at("raw").asBool())) {
+                    state->includeMeta = true;
+                }
+                if (opts.count("onProgress") && opts.at("onProgress").isCallable()) {
+                    state->onProgress = opts.at("onProgress");
+                    state->hasProgressCallback = true;
+                }
                 if (opts.count("headers") && opts.at("headers").isDictionary()) {
                     auto hDictPtr = opts.at("headers").asDictionaryPtr();
-                    std::shared_lock<std::shared_mutex> hLk(hDictPtr->map_mutex);
                     for (const auto& kv : hDictPtr->getMapCopy()) {
                         std::string h = kv.first + ": " + kv.second.toString();
                         state->headers = curl_slist_append(state->headers, h.c_str());
                     }
                 }
+                Value outOpt;
+                bool hasOut = false;
+                if (opts.count("outFile")) { outOpt = opts.at("outFile"); hasOut = true; }
+                else if (opts.count("file")) { outOpt = opts.at("file"); hasOut = true; }
+
+                if (hasOut && !outOpt.isNil()) {
+                    state->streamToFile = true;
+                    state->includeMeta = true;
+                    if (outOpt.isString()) {
+                        std::string path = outOpt.asString();
+                        if (!SecurityPolicy::checkWrite(interp, path)) {
+                            if (state->headers) curl_slist_free_all(state->headers);
+                            curl_easy_cleanup(curl);
+                            delete state;
+                            EventLoop::instance().release();
+                            return Value();
+                        }
+                        state->outFilePath = path;
+                        state->outStream = std::make_shared<std::ofstream>(path, std::ios::binary | std::ios::trunc);
+                        if (!state->outStream->is_open()) {
+                            if (state->headers) curl_slist_free_all(state->headers);
+                            curl_easy_cleanup(curl);
+                            delete state;
+                            EventLoop::instance().release();
+                            interp.throwException("IOError", "fetch() could not open output file '" + path + "'", 0, "");
+                            return Value();
+                        }
+                    } else if (outOpt.isInstance() && outOpt.asInstance()->klass &&
+                               outOpt.asInstance()->klass->name == "File") {
+                        auto fileInst = outOpt.asInstance();
+                        Value openVal = fileInst->getProperty("_open");
+                        if (!openVal.isBool() || !openVal.asBool()) {
+                            if (state->headers) curl_slist_free_all(state->headers);
+                            curl_easy_cleanup(curl);
+                            delete state;
+                            EventLoop::instance().release();
+                            interp.throwException("IOError", "fetch() target File is closed", 0, "");
+                            return Value();
+                        }
+                        std::string mode = fileInst->getProperty("_mode").toString();
+                        if (mode.empty() || (mode[0] != 'w' && mode[0] != 'a')) {
+                            if (state->headers) curl_slist_free_all(state->headers);
+                            curl_easy_cleanup(curl);
+                            delete state;
+                            EventLoop::instance().release();
+                            interp.throwException("IOError", "fetch() target File must be opened in write or append mode", 0, "");
+                            return Value();
+                        }
+                        if (!ezGetFileStream(fileInst, state->fileStream, state->fileMutex)) {
+                            if (state->headers) curl_slist_free_all(state->headers);
+                            curl_easy_cleanup(curl);
+                            delete state;
+                            EventLoop::instance().release();
+                            interp.throwException("IOError", "fetch() target File stream is unavailable", 0, "");
+                            return Value();
+                        }
+                        state->outFilePath = fileInst->getProperty("_path").toString();
+                    } else {
+                        if (state->headers) curl_slist_free_all(state->headers);
+                        curl_easy_cleanup(curl);
+                        delete state;
+                        EventLoop::instance().release();
+                        interp.throwException("TypeError", "fetch() outFile/file option must be a string path or open File", 0, "");
+                        return Value();
+                    }
+                }
             }
 
             curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-            curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, HttpWriteCallback);
-            curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state->response);
+            curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, HttpFetchWriteCallback);
+            curl_easy_setopt(curl, CURLOPT_WRITEDATA, state);
+            curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, HttpFetchHeaderCallback);
+            curl_easy_setopt(curl, CURLOPT_HEADERDATA, state);
             curl_easy_setopt(curl, CURLOPT_PRIVATE, state);
             curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
             curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, ssl_verify);
             curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, ssl_verifyhost);
+            if (timeoutSec > 0) curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSec);
 #ifdef CURLSSLOPT_NATIVE_CA
             curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
 #endif
@@ -392,5 +583,5 @@ void registerNetBuiltins(RuntimeContext& interp) {
             return Value::makeFuture(ezFut);
         }));
 
-
+    registerSocketBuiltins(interp);
 }

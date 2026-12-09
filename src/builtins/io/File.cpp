@@ -130,6 +130,13 @@ void ezReapDeadFileStreams() {
     std::lock_guard<std::mutex> lk(g_fileMtx);
     reapDeadStreams_locked();
 }
+
+bool ezGetFileStream(const std::shared_ptr<EZInstance>& inst,
+                     std::shared_ptr<std::fstream>& outFs,
+                     std::shared_ptr<std::mutex>& outMutex) {
+    outFs = getStream(inst.get(), &outMutex);
+    return outFs != nullptr;
+}
 void registerFileBuiltins(RuntimeContext& interp) {
 auto fileClass = std::make_shared<EZClass>("File");
     CycleCollector::instance().track(fileClass, ValueType::CLASS);

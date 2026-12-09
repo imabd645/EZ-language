@@ -1,10 +1,14 @@
 #ifndef BUILTINS_H
 #define BUILTINS_H
 
+#include <fstream>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 class RuntimeContext;
+class EZInstance;
 
 extern std::vector<std::string> g_scriptArgs;
 extern std::string g_scriptName;
@@ -29,10 +33,14 @@ void registerIOBuiltins(RuntimeContext& interp);
 void registerFileBuiltins(RuntimeContext& interp);
 void registerConsoleBuiltins(RuntimeContext& interp);
 void ezReapDeadFileStreams();
+bool ezGetFileStream(const std::shared_ptr<EZInstance>& inst,
+                     std::shared_ptr<std::fstream>& outFs,
+                     std::shared_ptr<std::mutex>& outMutex);
 
 // net
 void registerNetBuiltins(RuntimeContext& interp);
 void registerHttpBuiltins(RuntimeContext& interp);
+void registerSocketBuiltins(RuntimeContext& interp);
 
 // math
 void registerMathBuiltins(RuntimeContext& interp);

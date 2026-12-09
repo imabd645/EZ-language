@@ -64,7 +64,7 @@ handle = nil
 
 for name in libNames {
     try {
-        handle = os_load_lib(name)
+        handle = FFI.Library.load(name)
         if handle != nil {
             break
         }

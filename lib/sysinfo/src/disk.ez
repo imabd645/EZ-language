@@ -24,12 +24,12 @@ export task disk(drive = "C:") {
     drvStr = drvStr + "\0"
 
     drvBuf = buffer(drvStr)
-    drvAddr = os_buffer_addr(drvBuf)
+    drvAddr = Buffer.address(drvBuf)
 
     diskBuf = buffer(24)
-    diskAddr = os_buffer_addr(diskBuf)
+    diskAddr = Buffer.address(diskBuf)
 
-    res = os_call(fn, "int", drvAddr, diskAddr, diskAddr + 8, diskAddr + 16)
+    res = FFI.Call.call(fn, "int", drvAddr, diskAddr, diskAddr + 8, diskAddr + 16)
     when res == 0 {
         give {
             "drive": drive,
@@ -40,9 +40,9 @@ export task disk(drive = "C:") {
         }
     }
 
-    freeCaller = os_read_int64(diskAddr, 0)
-    totalBytes = os_read_int64(diskAddr, 8)
-    totalFree = os_read_int64(diskAddr, 16)
+    freeCaller = FFI.Memory.readInt64(diskAddr, 0)
+    totalBytes = FFI.Memory.readInt64(diskAddr, 8)
+    totalFree = FFI.Memory.readInt64(diskAddr, 16)
     usedBytes = totalBytes - totalFree
 
     gb = 1024.0 * 1024.0 * 1024.0

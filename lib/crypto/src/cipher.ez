@@ -61,15 +61,15 @@ export model AES {
     // Internal: Windows PLAINTEXTKEYBLOB builder
     static task _makeKeyBlob(keyBytes, calg) {
         kLen = len(keyBytes)
-        blob = os_alloc(12 + kLen)
-        os_write_byte(blob, 0, _PLAINTEXTKEYBLOB)
-        os_write_byte(blob, 1, _CUR_BLOB_VERSION)
-        os_write_byte(blob, 2, 0)
-        os_write_byte(blob, 3, 0)
-        os_write_uint32(blob, 4, calg)
-        os_write_uint32(blob, 8, kLen)
+        blob = FFI.Memory.alloc(12 + kLen)
+        FFI.Memory.writeByte(blob, 0, _PLAINTEXTKEYBLOB)
+        FFI.Memory.writeByte(blob, 1, _CUR_BLOB_VERSION)
+        FFI.Memory.writeByte(blob, 2, 0)
+        FFI.Memory.writeByte(blob, 3, 0)
+        FFI.Memory.writeUInt32(blob, 4, calg)
+        FFI.Memory.writeUInt32(blob, 8, kLen)
         repeat i = 0 to kLen - 1 {
-            os_write_byte(blob, 12 + i, keyBytes[i] & 255)
+            FFI.Memory.writeByte(blob, 12 + i, keyBytes[i] & 255)
         }
         give blob
     }
@@ -92,13 +92,13 @@ export model AES {
         dataLen = len(paddedData)
 
         when CryptoFFI.isWindows and CryptoFFI.fCryptImportKey != nil {
-            hBuf = os_alloc(8)
-            rc = os_call(CryptoFFI.fCryptAcquireContext, "int", hBuf, 0, 0, _PROV_RSA_AES, _CRYPT_VERIFYCTX)
+            hBuf = FFI.Memory.alloc(8)
+            rc = FFI.Call.call(CryptoFFI.fCryptAcquireContext, "int", hBuf, 0, 0, _PROV_RSA_AES, _CRYPT_VERIFYCTX)
             when rc == 0 {
-                os_free(hBuf)
+                FFI.Memory.free(hBuf)
                 throw "AES.encrypt: CryptAcquireContext failed"
             }
-            hProv = os_read_uint64(hBuf, 0)
+            hProv = FFI.Memory.readUInt64(hBuf, 0)
 
             kBytes = []
             isStr = typeOf(key) == "string"
@@ -107,64 +107,64 @@ export model AES {
             }
 
             keyBlob = AES._makeKeyBlob(kBytes, calg)
-            hKeyBuf = os_alloc(8)
-            rc = os_call(CryptoFFI.fCryptImportKey, "int", hProv, keyBlob, 12 + kLen, 0, 0, hKeyBuf)
-            os_free(keyBlob)
+            hKeyBuf = FFI.Memory.alloc(8)
+            rc = FFI.Call.call(CryptoFFI.fCryptImportKey, "int", hProv, keyBlob, 12 + kLen, 0, 0, hKeyBuf)
+            FFI.Memory.free(keyBlob)
             when rc == 0 {
-                os_free(hBuf)
-                os_free(hKeyBuf)
-                os_call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
+                FFI.Memory.free(hBuf)
+                FFI.Memory.free(hKeyBuf)
+                FFI.Call.call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
                 throw "AES.encrypt: CryptImportKey failed"
             }
-            hKey = os_read_uint64(hKeyBuf, 0)
+            hKey = FFI.Memory.readUInt64(hKeyBuf, 0)
 
             // Set IV
-            ivBuf = os_alloc(16)
+            ivBuf = FFI.Memory.alloc(16)
             isIvStr = typeOf(iv) == "string"
             repeat i = 0 to 15 {
-                os_write_byte(ivBuf, i, isIvStr ? ord(substr(iv, i, 1)) : iv[i])
+                FFI.Memory.writeByte(ivBuf, i, isIvStr ? ord(substr(iv, i, 1)) : iv[i])
             }
-            os_call(CryptoFFI.fCryptSetKeyParam, "int", hKey, _KP_IV, ivBuf, 0)
-            os_free(ivBuf)
+            FFI.Call.call(CryptoFFI.fCryptSetKeyParam, "int", hKey, _KP_IV, ivBuf, 0)
+            FFI.Memory.free(ivBuf)
 
             // Set CBC Mode
-            modeBuf = os_alloc(4)
-            os_write_uint32(modeBuf, 0, _CRYPT_MODE_CBC)
-            os_call(CryptoFFI.fCryptSetKeyParam, "int", hKey, _KP_MODE, modeBuf, 0)
-            os_free(modeBuf)
+            modeBuf = FFI.Memory.alloc(4)
+            FFI.Memory.writeUInt32(modeBuf, 0, _CRYPT_MODE_CBC)
+            FFI.Call.call(CryptoFFI.fCryptSetKeyParam, "int", hKey, _KP_MODE, modeBuf, 0)
+            FFI.Memory.free(modeBuf)
 
             // Encrypt buffer
             bufLen = dataLen + 16
-            cipherBuf = os_alloc(bufLen)
+            cipherBuf = FFI.Memory.alloc(bufLen)
             repeat i = 0 to dataLen - 1 {
-                os_write_byte(cipherBuf, i, paddedData[i])
+                FFI.Memory.writeByte(cipherBuf, i, paddedData[i])
             }
-            lenBuf = os_alloc(4)
-            os_write_uint32(lenBuf, 0, dataLen)
+            lenBuf = FFI.Memory.alloc(4)
+            FFI.Memory.writeUInt32(lenBuf, 0, dataLen)
 
-            rc = os_call(CryptoFFI.fCryptEncrypt, "int", hKey, 0, 0, 0, cipherBuf, lenBuf, bufLen)
+            rc = FFI.Call.call(CryptoFFI.fCryptEncrypt, "int", hKey, 0, 0, 0, cipherBuf, lenBuf, bufLen)
             when rc == 0 {
-                os_free(cipherBuf)
-                os_free(lenBuf)
-                os_free(hKeyBuf)
-                os_free(hBuf)
-                os_call(CryptoFFI.fCryptDestroyKey, "int", hKey)
-                os_call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
+                FFI.Memory.free(cipherBuf)
+                FFI.Memory.free(lenBuf)
+                FFI.Memory.free(hKeyBuf)
+                FFI.Memory.free(hBuf)
+                FFI.Call.call(CryptoFFI.fCryptDestroyKey, "int", hKey)
+                FFI.Call.call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
                 throw "AES.encrypt: CryptEncrypt failed"
             }
 
-            finalLen = os_read_uint32(lenBuf, 0)
+            finalLen = FFI.Memory.readUInt32(lenBuf, 0)
             resBytes = []
             repeat i = 0 to finalLen - 1 {
-                push(resBytes, os_read_byte(cipherBuf, i) & 255)
+                push(resBytes, FFI.Memory.readByte(cipherBuf, i) & 255)
             }
 
-            os_free(cipherBuf)
-            os_free(lenBuf)
-            os_free(hKeyBuf)
-            os_free(hBuf)
-            os_call(CryptoFFI.fCryptDestroyKey, "int", hKey)
-            os_call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
+            FFI.Memory.free(cipherBuf)
+            FFI.Memory.free(lenBuf)
+            FFI.Memory.free(hKeyBuf)
+            FFI.Memory.free(hBuf)
+            FFI.Call.call(CryptoFFI.fCryptDestroyKey, "int", hKey)
+            FFI.Call.call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
 
             give Base64.encode(resBytes)
         }
@@ -194,13 +194,13 @@ export model AES {
         }
 
         when CryptoFFI.isWindows and CryptoFFI.fCryptImportKey != nil {
-            hBuf = os_alloc(8)
-            rc = os_call(CryptoFFI.fCryptAcquireContext, "int", hBuf, 0, 0, _PROV_RSA_AES, _CRYPT_VERIFYCTX)
+            hBuf = FFI.Memory.alloc(8)
+            rc = FFI.Call.call(CryptoFFI.fCryptAcquireContext, "int", hBuf, 0, 0, _PROV_RSA_AES, _CRYPT_VERIFYCTX)
             when rc == 0 {
-                os_free(hBuf)
+                FFI.Memory.free(hBuf)
                 throw "AES.decrypt: CryptAcquireContext failed"
             }
-            hProv = os_read_uint64(hBuf, 0)
+            hProv = FFI.Memory.readUInt64(hBuf, 0)
 
             kBytes = []
             isStr = typeOf(key) == "string"
@@ -209,62 +209,62 @@ export model AES {
             }
 
             keyBlob = AES._makeKeyBlob(kBytes, calg)
-            hKeyBuf = os_alloc(8)
-            rc = os_call(CryptoFFI.fCryptImportKey, "int", hProv, keyBlob, 12 + kLen, 0, 0, hKeyBuf)
-            os_free(keyBlob)
+            hKeyBuf = FFI.Memory.alloc(8)
+            rc = FFI.Call.call(CryptoFFI.fCryptImportKey, "int", hProv, keyBlob, 12 + kLen, 0, 0, hKeyBuf)
+            FFI.Memory.free(keyBlob)
             when rc == 0 {
-                os_free(hBuf)
-                os_free(hKeyBuf)
-                os_call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
+                FFI.Memory.free(hBuf)
+                FFI.Memory.free(hKeyBuf)
+                FFI.Call.call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
                 throw "AES.decrypt: CryptImportKey failed"
             }
-            hKey = os_read_uint64(hKeyBuf, 0)
+            hKey = FFI.Memory.readUInt64(hKeyBuf, 0)
 
             // Set IV
-            ivBuf = os_alloc(16)
+            ivBuf = FFI.Memory.alloc(16)
             isIvStr = typeOf(iv) == "string"
             repeat i = 0 to 15 {
-                os_write_byte(ivBuf, i, isIvStr ? ord(substr(iv, i, 1)) : iv[i])
+                FFI.Memory.writeByte(ivBuf, i, isIvStr ? ord(substr(iv, i, 1)) : iv[i])
             }
-            os_call(CryptoFFI.fCryptSetKeyParam, "int", hKey, _KP_IV, ivBuf, 0)
-            os_free(ivBuf)
+            FFI.Call.call(CryptoFFI.fCryptSetKeyParam, "int", hKey, _KP_IV, ivBuf, 0)
+            FFI.Memory.free(ivBuf)
 
             // Set CBC Mode
-            modeBuf = os_alloc(4)
-            os_write_uint32(modeBuf, 0, _CRYPT_MODE_CBC)
-            os_call(CryptoFFI.fCryptSetKeyParam, "int", hKey, _KP_MODE, modeBuf, 0)
-            os_free(modeBuf)
+            modeBuf = FFI.Memory.alloc(4)
+            FFI.Memory.writeUInt32(modeBuf, 0, _CRYPT_MODE_CBC)
+            FFI.Call.call(CryptoFFI.fCryptSetKeyParam, "int", hKey, _KP_MODE, modeBuf, 0)
+            FFI.Memory.free(modeBuf)
 
             // Decrypt buffer
-            plainBuf = os_alloc(cLen)
+            plainBuf = FFI.Memory.alloc(cLen)
             repeat i = 0 to cLen - 1 {
-                os_write_byte(plainBuf, i, cipherBytes[i] & 255)
+                FFI.Memory.writeByte(plainBuf, i, cipherBytes[i] & 255)
             }
-            lenBuf = os_alloc(4)
-            os_write_uint32(lenBuf, 0, cLen)
+            lenBuf = FFI.Memory.alloc(4)
+            FFI.Memory.writeUInt32(lenBuf, 0, cLen)
 
-            rc = os_call(CryptoFFI.fCryptDecrypt, "int", hKey, 0, 0, 0, plainBuf, lenBuf)
+            rc = FFI.Call.call(CryptoFFI.fCryptDecrypt, "int", hKey, 0, 0, 0, plainBuf, lenBuf)
             when rc == 0 {
-                os_free(plainBuf)
-                os_free(lenBuf)
-                os_free(hKeyBuf)
-                os_free(hBuf)
-                os_call(CryptoFFI.fCryptDestroyKey, "int", hKey)
-                os_call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
+                FFI.Memory.free(plainBuf)
+                FFI.Memory.free(lenBuf)
+                FFI.Memory.free(hKeyBuf)
+                FFI.Memory.free(hBuf)
+                FFI.Call.call(CryptoFFI.fCryptDestroyKey, "int", hKey)
+                FFI.Call.call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
                 throw "AES.decrypt: CryptDecrypt failed"
             }
 
             decryptedBytes = []
             repeat i = 0 to cLen - 1 {
-                push(decryptedBytes, os_read_byte(plainBuf, i) & 255)
+                push(decryptedBytes, FFI.Memory.readByte(plainBuf, i) & 255)
             }
 
-            os_free(plainBuf)
-            os_free(lenBuf)
-            os_free(hKeyBuf)
-            os_free(hBuf)
-            os_call(CryptoFFI.fCryptDestroyKey, "int", hKey)
-            os_call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
+            FFI.Memory.free(plainBuf)
+            FFI.Memory.free(lenBuf)
+            FFI.Memory.free(hKeyBuf)
+            FFI.Memory.free(hBuf)
+            FFI.Call.call(CryptoFFI.fCryptDestroyKey, "int", hKey)
+            FFI.Call.call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
 
             unpadded = PKCS7.unpad(decryptedBytes)
             resStr = ""

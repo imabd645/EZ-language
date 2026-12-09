@@ -1,9 +1,9 @@
 # FFI return-type and argument marshalling.
 #
-# Three defects in os_call / os_call_sig, all exercised here against the SQLite
+# Three defects in FFI.Call.call / FFI.Call.callTyped, all exercised here against the SQLite
 # C API in winsqlite3.dll (present on every modern Windows):
 #
-#  * os_call returned nil for i64/i32/u32/u64 return types (only int/ptr/string
+#  * FFI.Call.call returned nil for i64/i32/u32/u64 return types (only int/ptr/string
 #    were mapped).
 #  * a 32-bit int return was read as 64 bits, so its undefined upper half made a
 #    returned -7 come back as 4294967289. The return ffi_type is now the real
@@ -25,147 +25,147 @@ task check(name, actual, expected) {
 
 out "=== FFI return types & argument marshalling ==="
 
-resourcesBeforeLoad = os_ffi_resource_stats()
-lib = os_load_lib("winsqlite3.dll")
+resourcesBeforeLoad = FFI.Diagnostics.resourceStats()
+lib = FFI.Library.load("winsqlite3.dll")
 when lib == 0 or type(lib) == "nil" {
-    lib = os_load_lib("libsqlite3.so.0")
+    lib = FFI.Library.load("libsqlite3.so.0")
 }
 when lib == 0 or type(lib) == "nil" {
-    lib = os_load_lib("libsqlite3.so")
+    lib = FFI.Library.load("libsqlite3.so")
 }
 when lib == 0 or type(lib) == "nil" {
-    lib = os_load_lib("libsqlite3.dylib")
+    lib = FFI.Library.load("libsqlite3.dylib")
 }
 when lib == 0 or type(lib) == "nil" {
-    lib = os_load_lib("sqlite3.dll")
+    lib = FFI.Library.load("sqlite3.dll")
 }
 check("sqlite3 / winsqlite3 library loads", lib != 0, true)
-resourcesAfterLoad = os_ffi_resource_stats()
+resourcesAfterLoad = FFI.Diagnostics.resourceStats()
 check("loaded library reference is tracked",
       resourcesAfterLoad["library_references"], resourcesBeforeLoad["library_references"] + 1)
 
-f_open      = os_get_func(lib, "sqlite3_open_v2")
-f_prepare   = os_get_func(lib, "sqlite3_prepare_v2")
-f_step      = os_get_func(lib, "sqlite3_step")
-f_finalize  = os_get_func(lib, "sqlite3_finalize")
-f_col_int   = os_get_func(lib, "sqlite3_column_int")     # returns 32-bit int
-f_col_int64 = os_get_func(lib, "sqlite3_column_int64")   # returns 64-bit int
-f_col_dbl   = os_get_func(lib, "sqlite3_column_double")  # returns a 64-bit double
-f_bind_int  = os_get_func(lib, "sqlite3_bind_int")      # takes two 32-bit ints
-f_bind_i64  = os_get_func(lib, "sqlite3_bind_int64")     # takes a 64-bit int ARG
-f_close     = os_get_func(lib, "sqlite3_close_v2")
+f_open      = FFI.Library.getFunction(lib, "sqlite3_open_v2")
+f_prepare   = FFI.Library.getFunction(lib, "sqlite3_prepare_v2")
+f_step      = FFI.Library.getFunction(lib, "sqlite3_step")
+f_finalize  = FFI.Library.getFunction(lib, "sqlite3_finalize")
+f_col_int   = FFI.Library.getFunction(lib, "sqlite3_column_int")     # returns 32-bit int
+f_col_int64 = FFI.Library.getFunction(lib, "sqlite3_column_int64")   # returns 64-bit int
+f_col_dbl   = FFI.Library.getFunction(lib, "sqlite3_column_double")  # returns a 64-bit double
+f_bind_int  = FFI.Library.getFunction(lib, "sqlite3_bind_int")      # takes two 32-bit ints
+f_bind_i64  = FFI.Library.getFunction(lib, "sqlite3_bind_int64")     # takes a 64-bit int ARG
+f_close     = FFI.Library.getFunction(lib, "sqlite3_close_v2")
 
-ppDb = os_alloc(8)
-os_call(f_open, "int", ":memory:", ppDb, 6, 0)
-db = os_read_uint64(ppDb, 0)
-os_free(ppDb)
+ppDb = FFI.Memory.alloc(8)
+FFI.Call.call(f_open, "int", ":memory:", ppDb, 6, 0)
+db = FFI.Memory.readUInt64(ppDb, 0)
+FFI.Memory.free(ppDb)
 check("opened in-memory db", db != 0, true)
 
 # Prepare a helper that runs one SQL statement and hands back the stmt.
 task prep(sql) {
-    pp = os_alloc(8)
-    os_call(f_prepare, "int", db, sql, -1, pp, 0)
-    st = os_read_uint64(pp, 0)
-    os_free(pp)
+    pp = FFI.Memory.alloc(8)
+    FFI.Call.call(f_prepare, "int", db, sql, -1, pp, 0)
+    st = FFI.Memory.readUInt64(pp, 0)
+    FFI.Memory.free(pp)
     give st
 }
 
 # --- Bug 4: a 32-bit int return must sign-extend --------------------------
 st = prep("SELECT -7")
-os_call(f_step, "int", st)
-check("column_int(-7) via i32 return", os_call(f_col_int, "i32", st, 0), -7)
-check("column_int(-7) is NOT 4294967289", os_call(f_col_int, "i32", st, 0) != 4294967289, true)
-opaqueLib = os_pointer(lib)
-opaqueColInt = os_pointer(os_get_func(opaqueLib, "sqlite3_column_int"))
+FFI.Call.call(f_step, "int", st)
+check("column_int(-7) via i32 return", FFI.Call.call(f_col_int, "i32", st, 0), -7)
+check("column_int(-7) is NOT 4294967289", FFI.Call.call(f_col_int, "i32", st, 0) != 4294967289, true)
+opaqueLib = FFI.Memory.pointer(lib)
+opaqueColInt = FFI.Memory.pointer(FFI.Library.getFunction(opaqueLib, "sqlite3_column_int"))
 check("opaque function and argument pointers work in typed FFI calls",
-      os_call_sig(opaqueColInt, "i32", ["ptr", "i32"], os_pointer(st), 0), -7)
-os_call(f_finalize, "int", st)
+      FFI.Call.callTyped(opaqueColInt, "i32", ["ptr", "i32"], FFI.Memory.pointer(st), 0), -7)
+FFI.Call.call(f_finalize, "int", st)
 
 st = prep("SELECT 2147483647")   # INT32_MAX
-os_call(f_step, "int", st)
-check("column_int(INT32_MAX) via i32", os_call(f_col_int, "i32", st, 0), 2147483647)
-os_call(f_finalize, "int", st)
+FFI.Call.call(f_step, "int", st)
+check("column_int(INT32_MAX) via i32", FFI.Call.call(f_col_int, "i32", st, 0), 2147483647)
+FFI.Call.call(f_finalize, "int", st)
 
 st = prep("SELECT -2147483648")  # INT32_MIN
-os_call(f_step, "int", st)
-check("column_int(INT32_MIN) via i32", os_call(f_col_int, "i32", st, 0), -2147483648)
-os_call(f_finalize, "int", st)
+FFI.Call.call(f_step, "int", st)
+check("column_int(INT32_MIN) via i32", FFI.Call.call(f_col_int, "i32", st, 0), -2147483648)
+FFI.Call.call(f_finalize, "int", st)
 
 # --- "float" return means a 64-bit double (regression guard) ---------------
 # EZ's number type is a double, and every caller (e.g. db reading
 # sqlite3_column_double as "float") relies on "float" meaning 64-bit. Mapping it
 # to a 32-bit ffi_type made every REAL column read back 0.
 st = prep("SELECT 45000.50")
-os_call(f_step, "int", st)
-check("column_double via \"float\" (=double)", os_call(f_col_dbl, "float", st, 0), 45000.5)
-os_call(f_finalize, "int", st)
+FFI.Call.call(f_step, "int", st)
+check("column_double via \"float\" (=double)", FFI.Call.call(f_col_dbl, "float", st, 0), 45000.5)
+FFI.Call.call(f_finalize, "int", st)
 
 st = prep("SELECT 3.141592653589793")
-os_call(f_step, "int", st)
-check("double keeps full precision", os_call(f_col_dbl, "double", st, 0), 3.141592653589793)
-os_call(f_finalize, "int", st)
+FFI.Call.call(f_step, "int", st)
+check("double keeps full precision", FFI.Call.call(f_col_dbl, "double", st, 0), 3.141592653589793)
+FFI.Call.call(f_finalize, "int", st)
 
 st = prep("SELECT -0.25")
-os_call(f_step, "int", st)
-check("negative double return", os_call(f_col_dbl, "f64", st, 0), -0.25)
-os_call(f_finalize, "int", st)
+FFI.Call.call(f_step, "int", st)
+check("negative double return", FFI.Call.call(f_col_dbl, "f64", st, 0), -0.25)
+FFI.Call.call(f_finalize, "int", st)
 
 # --- Bug 3: i64/u32/u64 return types must not come back nil ----------------
 st = prep("SELECT 42")
-os_call(f_step, "int", st)
-check("i64 return type works (not nil)", os_call(f_col_int64, "i64", st, 0), 42)
-check("u32 return type works (not nil)", os_call(f_col_int, "u32", st, 0), 42)
-check("u64 return type works (not nil)", os_call(f_col_int64, "u64", st, 0), 42)
+FFI.Call.call(f_step, "int", st)
+check("i64 return type works (not nil)", FFI.Call.call(f_col_int64, "i64", st, 0), 42)
+check("u32 return type works (not nil)", FFI.Call.call(f_col_int, "u32", st, 0), 42)
+check("u64 return type works (not nil)", FFI.Call.call(f_col_int64, "u64", st, 0), 42)
 # "int" still reads the full 64 bits (long-standing behaviour libraries rely on).
-check("int return still 64-bit", os_call(f_col_int64, "int", st, 0), 42)
-os_call(f_finalize, "int", st)
+check("int return still 64-bit", FFI.Call.call(f_col_int64, "int", st, 0), 42)
+FFI.Call.call(f_finalize, "int", st)
 
 # A negative i64 return.
 st = prep("SELECT -1234567890123")
-os_call(f_step, "int", st)
-check("negative i64 return", os_call(f_col_int64, "i64", st, 0), -1234567890123)
-os_call(f_finalize, "int", st)
+FFI.Call.call(f_step, "int", st)
+check("negative i64 return", FFI.Call.call(f_col_int64, "i64", st, 0), -1234567890123)
+FFI.Call.call(f_finalize, "int", st)
 
 # --- Bug 5: a large integer ARGUMENT must pass without precision loss -------
 # Bind 2^53 + 1 as an int64 parameter, then read it straight back. If the arg
 # were routed through a double it would arrive as 2^53 (…992).
 st = prep("SELECT ?")
-os_call(f_bind_i64, "int", st, 1, 9007199254740993)   # 2^53 + 1
-os_call(f_step, "int", st)
-check("2^53+1 survives as an FFI int64 argument", os_call(f_col_int64, "i64", st, 0), 9007199254740993)
-os_call(f_finalize, "int", st)
+FFI.Call.call(f_bind_i64, "int", st, 1, 9007199254740993)   # 2^53 + 1
+FFI.Call.call(f_step, "int", st)
+check("2^53+1 survives as an FFI int64 argument", FFI.Call.call(f_col_int64, "i64", st, 0), 9007199254740993)
+FFI.Call.call(f_finalize, "int", st)
 
 st = prep("SELECT ?")
-os_call(f_bind_i64, "int", st, 1, 9223372036854775807)   # INT64_MAX
-os_call(f_step, "int", st)
-check("INT64_MAX survives as an FFI int64 argument", os_call(f_col_int64, "i64", st, 0), 9223372036854775807)
-os_call(f_finalize, "int", st)
+FFI.Call.call(f_bind_i64, "int", st, 1, 9223372036854775807)   # INT64_MAX
+FFI.Call.call(f_step, "int", st)
+check("INT64_MAX survives as an FFI int64 argument", FFI.Call.call(f_col_int64, "i64", st, 0), 9223372036854775807)
+FFI.Call.call(f_finalize, "int", st)
 
-# --- os_call_sig parity: same fixes on the typed-signature path ------------
+# --- FFI.Call.callTyped parity: same fixes on the typed-signature path ------------
 st = prep("SELECT -7")
-os_call_sig(f_step, "int", ["ptr"], st)
-check("os_call_sig i32 sign-extends", os_call_sig(f_col_int, "i32", ["ptr", "i32"], st, 0), -7)
-os_call_sig(f_finalize, "int", ["ptr"], st)
+FFI.Call.callTyped(f_step, "int", ["ptr"], st)
+check("os_call_sig i32 sign-extends", FFI.Call.callTyped(f_col_int, "i32", ["ptr", "i32"], st, 0), -7)
+FFI.Call.callTyped(f_finalize, "int", ["ptr"], st)
 
 # Typed argument signatures use exact C widths. This catches passing an integer
 # argument as ffi_type_pointer, which happens to share a register on some ABIs
 # but does not describe the declared C function type.
 st = prep("SELECT ?")
-os_call_sig(f_bind_int, "int", ["ptr", "int", "i32"], st, 1, -123)
-os_call_sig(f_step, "int", ["ptr"], st)
-check("os_call_sig passes signed i32 arguments", os_call_sig(f_col_int, "i32", ["ptr", "i32"], st, 0), -123)
-os_call_sig(f_finalize, "int", ["ptr"], st)
+FFI.Call.callTyped(f_bind_int, "int", ["ptr", "int", "i32"], st, 1, -123)
+FFI.Call.callTyped(f_step, "int", ["ptr"], st)
+check("os_call_sig passes signed i32 arguments", FFI.Call.callTyped(f_col_int, "i32", ["ptr", "i32"], st, 0), -123)
+FFI.Call.callTyped(f_finalize, "int", ["ptr"], st)
 
 st = prep("SELECT ?")
-bindResult = os_call_sig_arr(f_bind_i64, "i32", ["ptr", "i32", "i64"], [st, 1, 9007199254740993])
+bindResult = FFI.Call.callTypedArray(f_bind_i64, "i32", ["ptr", "i32", "i64"], [st, 1, 9007199254740993])
 check("os_call_sig_arr passes exact i64 arguments", bindResult, 0)
-os_call_sig_arr(f_step, "i32", ["ptr"], [st])
-check("os_call_sig_arr preserves 2^53+1", os_call_sig_arr(f_col_int64, "i64", ["ptr", "i32"], [st, 0]), 9007199254740993)
-os_call_sig_arr(f_finalize, "i32", ["ptr"], [st])
+FFI.Call.callTypedArray(f_step, "i32", ["ptr"], [st])
+check("os_call_sig_arr preserves 2^53+1", FFI.Call.callTypedArray(f_col_int64, "i64", ["ptr", "i32"], [st, 0]), 9007199254740993)
+FFI.Call.callTypedArray(f_finalize, "i32", ["ptr"], [st])
 
 rejected = false
 try {
-    os_call_sig(f_bind_int, "int", ["ptr", "i32", "mystery"], st, 1, 1)
+    FFI.Call.callTyped(f_bind_int, "int", ["ptr", "i32", "mystery"], st, 1, 1)
 } catch e {
     rejected = true
 }
@@ -173,7 +173,7 @@ check("unknown signature type is rejected", rejected, true)
 
 rejected = false
 try {
-    os_call_sig(f_bind_int, "int", ["ptr", "i32", "i32"], st, 1)
+    FFI.Call.callTyped(f_bind_int, "int", ["ptr", "i32", "i32"], st, 1)
 } catch e {
     rejected = true
 }
@@ -181,7 +181,7 @@ check("signature argument-count mismatch is rejected", rejected, true)
 
 rejected = false
 try {
-    os_call_sig(f_bind_int, "unknown_return", ["ptr", "i32", "i32"], st, 1, 1)
+    FFI.Call.callTyped(f_bind_int, "unknown_return", ["ptr", "i32", "i32"], st, 1, 1)
 } catch e {
     rejected = true
 }
@@ -189,7 +189,7 @@ check("unknown return type is rejected", rejected, true)
 
 rejected = false
 try {
-    os_call_sig(f_bind_int, "int", ["ptr", "i32", "i32"], st, 1, "not a number")
+    FFI.Call.callTyped(f_bind_int, "int", ["ptr", "i32", "i32"], st, 1, "not a number")
 } catch e {
     rejected = true
 }
@@ -197,7 +197,7 @@ check("argument type mismatch is rejected", rejected, true)
 
 rejected = false
 try {
-    os_call_sig(f_bind_int, "int", ["ptr", "i32", "i8"], st, 1, 256)
+    FFI.Call.callTyped(f_bind_int, "int", ["ptr", "i32", "i8"], st, 1, 256)
 } catch e {
     rejected = true
 }
@@ -205,20 +205,20 @@ check("out-of-range narrow integer is rejected", rejected, true)
 
 rejected = false
 try {
-    os_call_sig_arr(f_bind_int, "int", ["ptr", "i32", "i32"], [st, 1])
+    FFI.Call.callTypedArray(f_bind_int, "int", ["ptr", "i32", "i32"], [st, 1])
 } catch e {
     rejected = true
 }
 check("array call argument-count mismatch is rejected", rejected, true)
 
-os_call(f_close, "int", db)
-os_free_lib(lib)
-resourcesAfterFree = os_ffi_resource_stats()
+FFI.Call.call(f_close, "int", db)
+FFI.Library.free(lib)
+resourcesAfterFree = FFI.Diagnostics.resourceStats()
 check("library reference is released",
       resourcesAfterFree["library_references"], resourcesBeforeLoad["library_references"])
 releaseRejected = false
 try {
-    os_free_lib(lib)
+    FFI.Library.free(lib)
 } catch (e) {
     releaseRejected = true
 }

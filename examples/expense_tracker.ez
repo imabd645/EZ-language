@@ -295,7 +295,7 @@ app.post("/expenses", |req| {
     split_type = "equal"
     
     when has_key(req["form"], "description") { description = req["form"]["description"] }
-    when has_key(req["form"], "amount") { amount = os_call(WebFFI.atofFunc, "float", req["form"]["amount"]) }
+    when has_key(req["form"], "amount") { amount = FFI.Call.call(WebFFI.atofFunc, "float", req["form"]["amount"]) }
     when has_key(req["form"], "split_type") { split_type = req["form"]["split_type"] }
     
     # Get current user ID
@@ -339,7 +339,7 @@ app.post("/expenses", |req| {
                 # We can use atoi or parse manually or use FFI double parsing if needed. 
                 # Since atoiFunc is for integers, let's use it for amount or custom splits
                 # To support decimal input cleanly, let's use atoiFunc to get value (or cast it)
-                splitAmt = os_call(WebFFI.atofFunc, "float", req["form"][valKey])
+                splitAmt = FFI.Call.call(WebFFI.atofFunc, "float", req["form"][valKey])
             }
         }
         

@@ -1,6 +1,6 @@
 # Phase 6: FFI allocation safety.
 #
-# os_alloc'd blocks are tracked so os_free rejects arbitrary/double frees and
+# FFI.Memory.alloc'd blocks are tracked so FFI.Memory.free rejects arbitrary/double frees and
 # reads/writes that overrun a managed block are rejected. Raw pointers from
 # native libraries are usable but are not bounds-checked. Crash guards are not
 # a sandbox or memory-safety guarantee for native code.
@@ -8,7 +8,7 @@
 out "=== FFI Memory-Safety Test ==="
 
 # 16-byte managed buffer.
-p = os_alloc(16)
+p = FFI.Memory.alloc(16)
 when p == 0 {
     out "FAIL: os_alloc returned null"
 }
@@ -16,8 +16,8 @@ when p == 0 {
 # In-bounds writes: [0,8) and [8,16) both fit.
 ok1 = true
 try {
-    os_write_int64(p, 0, 123456789)
-    os_write_int64(p, 8, 987654321)
+    FFI.Memory.writeInt64(p, 0, 123456789)
+    FFI.Memory.writeInt64(p, 8, 987654321)
 } catch e {
     ok1 = false
 }
@@ -28,7 +28,7 @@ when ok1 {
 }
 
 # Readback integrity.
-v = os_read_int64(p, 0)
+v = FFI.Memory.readInt64(p, 0)
 when v == 123456789 {
     out "PASS: readback correct (" + str(v) + ")"
 } other {
@@ -37,7 +37,7 @@ when v == 123456789 {
 
 # Out-of-bounds write: offset 12 + 8 bytes = 20 > 16 -> must be rejected.
 try {
-    os_write_int64(p, 12, 42)
+    FFI.Memory.writeInt64(p, 12, 42)
     out "FAIL: out-of-bounds write was NOT rejected"
 } catch e {
     when str(e) == "FFI out-of-bounds access on managed allocation" {
@@ -49,7 +49,7 @@ try {
 
 # Out-of-bounds read from the same tracked block must also be rejected.
 try {
-    os_read_int64(p, 12)
+    FFI.Memory.readInt64(p, 12)
     out "FAIL: out-of-bounds read was NOT rejected"
 } catch e {
     when str(e) == "FFI out-of-bounds access on managed allocation" {
@@ -59,9 +59,9 @@ try {
     }
 }
 
-# os_write_string past the end must be rejected too.
+# FFI.Memory.writeString past the end must be rejected too.
 try {
-    os_write_string(p, 10, "this string is far too long for the remaining space")
+    FFI.Memory.writeString(p, 10, "this string is far too long for the remaining space")
     out "FAIL: overflowing os_write_string was NOT rejected"
 } catch e {
     when str(e) == "FFI out-of-bounds access on managed allocation" {
@@ -72,10 +72,10 @@ try {
 }
 
 # Legitimate free, then double-free and arbitrary-free must be rejected.
-os_free(p)
+FFI.Memory.free(p)
 
 try {
-    os_free(p)
+    FFI.Memory.free(p)
     out "FAIL: double free was NOT rejected"
 } catch e {
     when str(e) == "os_free: address was not returned by os_alloc (or already freed)" {
@@ -86,7 +86,7 @@ try {
 }
 
 try {
-    os_free(999999)
+    FFI.Memory.free(999999)
     out "FAIL: arbitrary free was NOT rejected"
 } catch e {
     when str(e) == "os_free: address was not returned by os_alloc (or already freed)" {
@@ -98,7 +98,7 @@ try {
 
 # Negative allocation size must be rejected.
 try {
-    os_alloc(-1)
+    FFI.Memory.alloc(-1)
     out "FAIL: negative os_alloc size was NOT rejected"
 } catch e {
     when str(e) == "os_alloc: size must be positive" {

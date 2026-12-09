@@ -42,7 +42,7 @@ One concern per file. The layering is real: each file only uses the ones below i
 | File | Responsibility |
 |---|---|
 | `main.ez` | Public surface: `connect`, `with_db`, `version`, `backend`. Nothing else. |
-| `src/ffi.ez` | The binding layer. The **only** file that touches `os_load_lib`/`os_call`/`os_alloc`. Absorbs every FFI quirk. |
+| `src/ffi.ez` | The binding layer. The **only** file that touches `FFI.Library.load`/`FFI.Call.call`/`FFI.Memory.alloc`. Absorbs every FFI quirk. |
 | `src/errors.ez` | Result codes → diagnosable errors. Code names, extended codes, `is_retryable`. |
 | `src/types.ez` | The value boundary: every EZ value in, every column out. Where injection is prevented. |
 | `src/statement.ez` | Prepared statements: bind/step/rows, and handle lifetime. |
@@ -400,7 +400,7 @@ then re-throw. See `with_statement` in `src/statement.ez`.
   a 64-bit process.
 - **No connection pool.** The VM is single-threaded per process; a pool would buy nothing.
 - **No user-defined SQL functions or hooks.** Those need C callbacks, which is possible
-  via `os_ffi_create_callback` but not implemented.
+  via `FFI.Callback.create` but not implemented.
 
 ---
 

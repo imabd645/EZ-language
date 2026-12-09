@@ -2,37 +2,37 @@ out "--- Testing Native FFI Struct Layout ---"
 
 layout = ["i8", "i64", "f32", "ptr"]
 expected = [7, -123456789, 3.5]
-addres = os_alloc(8)
+addres = FFI.Memory.alloc(8)
 when addres == 0 {
     out "FAIL: Allocation failed"
 } other {
-    value = [expected[0], expected[1], expected[2], os_pointer(addres)]
-    packed = os_struct_pack(layout, value)
+    value = [expected[0], expected[1], expected[2], FFI.Memory.pointer(addres)]
+    packed = FFI.Struct.pack(layout, value)
 
-    raw = os_alloc(buf_size(packed) + 1)
+    raw = FFI.Memory.alloc(buf_size(packed) + 1)
     when raw == 0 {
         out "FAIL: Unaligned test allocation failed"
     } other {
-        unaligned = os_pointer_add(os_pointer(raw), 1)
+        unaligned = FFI.Memory.pointerAdd(FFI.Memory.pointer(raw), 1)
         repeat i = 0 to buf_size(packed) - 1 {
-            os_write_byte(unaligned, i, packed[i])
+            FFI.Memory.writeByte(unaligned, i, packed[i])
         }
 
-        unpacked = os_struct_unpack(layout, unaligned)
+        unpacked = FFI.Struct.unpack(layout, unaligned)
         when unpacked[0] == expected[0] and unpacked[1] == expected[1] and unpacked[2] == expected[2] and unpacked[3] == addres {
             out "PASS: Native-sized fields round-trip from an unaligned base"
         } other {
             out "FAIL: Struct layout or unaligned access corrupted field values"
         }
 
-        os_free(raw)
+        FFI.Memory.free(raw)
     }
     
 
-    os_free(addres)
+    FFI.Memory.free(addres)
 }
 
-emptyStruct = os_struct_alloc([])
+emptyStruct = FFI.Struct.alloc([])
 when buf_size(emptyStruct) == 0 {
     out "PASS: Empty struct layout has zero size"
 } other {

@@ -13,6 +13,69 @@ static const char* kStatementKeywords[] = {
     "get", "test", "use", "export", "give", "escape", "skip", "out"
 };
 
+static bool applyDeclarationAttribute(ExprPtr expression,
+                                      std::shared_ptr<DeclarationMetadata>& attributes) {
+    std::string name;
+    std::vector<ExprPtr> arguments;
+    bool called = false;
+    if (auto** identifier = std::get_if<IdentifierExpr*>(&expression->variant)) {
+        name = (*identifier)->name;
+    } else if (auto** call = std::get_if<CallExpr*>(&expression->variant)) {
+        if (auto** identifier = std::get_if<IdentifierExpr*>(&(*call)->callee->variant)) {
+            name = (*identifier)->name;
+            arguments = (*call)->arguments;
+            called = true;
+        }
+    }
+
+    if (name != "deprecated" && name != "unsafe" &&
+        name != "unstable" && name != "platform") {
+        return false;
+    }
+
+    auto stringArgument = [&](size_t index, std::string& value) {
+        if (index >= arguments.size()) return false;
+        auto** literal = std::get_if<LiteralExpr*>(&arguments[index]->variant);
+        if (!literal) return false;
+        auto* text = std::get_if<std::string>(&(*literal)->value);
+        if (!text) return false;
+        value = *text;
+        return true;
+    };
+
+    if (!attributes) attributes = std::make_shared<DeclarationMetadata>();
+    auto duplicate = [&](bool alreadySet) {
+        if (alreadySet) throw ParseError("Duplicate @" + name + " attribute", expression->line);
+    };
+
+    std::string detail;
+    if (name == "platform") {
+        if (!called || arguments.size() != 1 || !stringArgument(0, detail) || detail.empty()) {
+            throw ParseError("@platform expects one non-empty string platform name", expression->line);
+        }
+        duplicate(!attributes->platform.empty());
+        attributes->platform = std::move(detail);
+    } else {
+        if (called && (arguments.size() != 1 || !stringArgument(0, detail))) {
+            throw ParseError("@" + name + " accepts at most one string argument", expression->line);
+        }
+        if (name == "deprecated") {
+            duplicate(attributes->deprecated);
+            attributes->deprecated = true;
+            attributes->deprecatedMessage = detail.empty() ? "provide a replacement" : std::move(detail);
+        } else if (name == "unsafe") {
+            duplicate(attributes->unsafe);
+            attributes->unsafe = true;
+            attributes->unsafeReason = std::move(detail);
+        } else {
+            duplicate(attributes->unstable);
+            attributes->unstable = true;
+            attributes->unstableReason = std::move(detail);
+        }
+    }
+    return true;
+}
+
 std::string Parser::suggestStatementKeyword(const std::string& name) {
     std::string best;
     size_t bestDistance = 2; // exclusive upper bound; only accept close misses
@@ -107,12 +170,13 @@ StmtPtr Parser::statement() {
     if (match(TokenType::STATIC)) return staticStatement();
     
     // ── Collect decorator tokens ──────────────────────────────────────────────
-    // Decorators like @audited, @cached etc. precede model/task
+    // Built-in behavior decorators and declaration attributes precede tasks/models.
     std::vector<ExprPtr> userDecorators;
     RateLimitConfig* rateLimitCfg = nullptr;
     bool isCached = false;
     bool isAudited = false;
     bool isSnapshot = false;
+    std::shared_ptr<DeclarationMetadata> attributes;
 
     while (match(TokenType::AT)) {
         ExprPtr decExpr = expression();
@@ -163,6 +227,9 @@ StmtPtr Parser::statement() {
             }
         }
         
+        if (!isBuiltin && applyDeclarationAttribute(decExpr, attributes)) {
+            isBuiltin = true;
+        }
         if (!isBuiltin) {
             userDecorators.push_back(decExpr);
         }
@@ -179,6 +246,7 @@ StmtPtr Parser::statement() {
         // Apply task-level decorators
         auto& task = *std::get<TaskStmt*>(taskNode->variant);
         task.userDecorators = userDecorators;
+        task.attributes = attributes;
         if (isCached) task.isCached = true;
         if (rateLimitCfg) task.rateLimit = rateLimitCfg;
         return taskNode;
@@ -188,6 +256,9 @@ StmtPtr Parser::statement() {
     }
     
     if (match(TokenType::MODEL)) {
+        if (attributes) {
+            throw ParseError("Metadata attributes currently apply to tasks and model methods", peek().line);
+        }
         auto modelNode = modelStatement();
         // Apply model-level decorators
         auto& model = *std::get<ModelStmt*>(modelNode->variant);
@@ -196,7 +267,8 @@ StmtPtr Parser::statement() {
         if (isSnapshot) model.snapshot = true;
         return modelNode;
     }
-    if (isCached || isAudited || isSnapshot || rateLimitCfg != nullptr || !userDecorators.empty()) {
+    if (isCached || isAudited || isSnapshot || rateLimitCfg != nullptr ||
+        attributes || !userDecorators.empty()) {
         throw ParseError("Decorators can only be applied to 'model' or 'task' declarations", peek().line);
     }
 
@@ -1158,8 +1230,8 @@ StmtPtr Parser::modelStatement() {
                 isAsync = true;
             }
 
-            // Collect decorators on a method: @cached is the built-in
-            // specifically handled here. Other decorators are handled by
+            // Collect decorators on a method: @cached and metadata attributes
+            // are handled here. Other decorators are handled by
             // their declaration-specific logic. Anything else is a
             // user-defined decorator; this used to
             // be a single hardcoded check for the literal token "cached"
@@ -1170,6 +1242,7 @@ StmtPtr Parser::modelStatement() {
             // exact same mechanism (see the loop in statement() above).
             bool methodCached = false;
             std::vector<ExprPtr> methodUserDecorators;
+            std::shared_ptr<DeclarationMetadata> methodAttributes;
             while (check(TokenType::AT)) {
                 advance(); // consume @
                 ExprPtr decExpr = expression();
@@ -1177,6 +1250,9 @@ StmtPtr Parser::modelStatement() {
                 if (std::holds_alternative<IdentifierExpr*>(decExpr->variant)) {
                     auto varExpr = std::get<IdentifierExpr*>(decExpr->variant);
                     if (varExpr->name == "cached") { methodCached = true; isBuiltin = true; }
+                }
+                if (!isBuiltin && applyDeclarationAttribute(decExpr, methodAttributes)) {
+                    isBuiltin = true;
                 }
                 if (!isBuiltin) methodUserDecorators.push_back(decExpr);
                 skipNewlines();
@@ -1322,6 +1398,7 @@ StmtPtr Parser::modelStatement() {
             member.isMethod = true;
             member.isAsync = isAsync;
             member.isCached = methodCached;
+            member.attributes = methodAttributes;
             member.isVariadic = isVariadic;
             member.name = methodName.lexeme;
             member.typeParams = typeParams;

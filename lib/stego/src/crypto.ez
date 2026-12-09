@@ -15,12 +15,12 @@ export task passwordChecksum(passStr) {
 export task applyCipher(dataBuf, length, passStr) {
     pLen = len(passStr)
     when pLen == 0 { give dataBuf }
-    addr = os_buffer_addr(dataBuf)
+    addr = Buffer.address(dataBuf)
 
     repeat i = 0 to length - 1 {
         keyCh = ord(substr(passStr, i % pLen, 1))
-        bVal = os_read_byte(addr, i)
-        os_write_byte(addr, i, bVal ^ keyCh)
+        bVal = FFI.Memory.readByte(addr, i)
+        FFI.Memory.writeByte(addr, i, bVal ^ keyCh)
     }
     give dataBuf
 }

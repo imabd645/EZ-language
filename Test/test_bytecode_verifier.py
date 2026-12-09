@@ -45,7 +45,7 @@ def string(value):
 
 
 def bundle(code, *, local_count=0, constants=(), global_slots=()):
-    data = bytearray(b"EZC3")
+    data = bytearray(b"EZC4")
     data += u32(len(global_slots))
     for name in global_slots:
         data += string(name)
@@ -59,6 +59,8 @@ def bundle(code, *, local_count=0, constants=(), global_slots=()):
     data += u32(0)                         # local debug table size
     data += u32(0)                         # parameter names
     data += u32(0)                         # call-site table
+    data += bytes((0,))                    # declaration attribute flags
+    data += string("") * 4                 # attribute detail strings
     data += u32(len(code)) + bytes(code)   # instruction bytes
     data += b"".join(struct.pack("@N", 1) for _ in code)  # line table
     data += u32(len(constants))
@@ -83,6 +85,11 @@ model BundleVerifierCheck {
 item = BundleVerifierCheck(37)
 out item.value
 out item.getValue()
+
+@deprecated("Use replacementTask instead")
+task oldTask() { give 1 }
+task replacementTask() { give 1 }
+out oldTask()
 """
 
     cases = {
@@ -109,11 +116,14 @@ out item.getValue()
             run_result = subprocess.run(
                 [str(interpreter), str(bundle_path)], capture_output=True, text=True
             )
-            if run_result.returncode != 0 or run_result.stdout.splitlines()[-2:] != ["37", "37"]:
+            if run_result.returncode != 0 or run_result.stdout.splitlines()[-3:] != ["37", "37", "1"]:
                 failures.append(("valid bundle round trip", run_result.returncode,
                                  run_result.stdout + run_result.stderr))
+            elif "task 'oldTask' is deprecated: Use replacementTask instead" not in run_result.stderr:
+                failures.append(("serialized declaration attributes", run_result.returncode,
+                                 run_result.stdout + run_result.stderr))
             else:
-                print("PASS: valid bundle with property and method inline caches")
+                print("PASS: valid bundle with attributes and inline caches")
 
         for name, contents in cases.items():
             path = pathlib.Path(temp) / (name.replace(" ", "_") + ".ezc")

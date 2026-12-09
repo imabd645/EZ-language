@@ -12,7 +12,7 @@
 // This file is the public surface and nothing else. The work lives in src/, one
 // concern per file:
 //
-//   src/ffi.ez         the only file that touches os_load_lib/os_call/os_alloc
+//   src/ffi.ez         the only file that touches FFI.Library.load/FFI.Call.call/FFI.Memory.alloc
 //   src/errors.ez      result codes -> diagnosable errors
 //   src/types.ez       the EZ <-> SQLite value boundary (and the reason binding,
 //                      not string-formatting, is the only way to pass a value)

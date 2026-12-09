@@ -14,16 +14,16 @@ export task capacity(bmpPath) {
     }
 
     imgBuf = buffer(imgData)
-    imgAddr = os_buffer_addr(imgBuf)
+    imgAddr = Buffer.address(imgBuf)
 
-    when os_read_byte(imgAddr, 0) != 0x42 or os_read_byte(imgAddr, 1) != 0x4D {
+    when FFI.Memory.readByte(imgAddr, 0) != 0x42 or FFI.Memory.readByte(imgAddr, 1) != 0x4D {
         throw "Invalid BMP file: missing 'BM' header"
     }
 
-    width = os_read_int32(imgAddr, 18)
-    height = os_read_int32(imgAddr, 22)
-    bpp = os_read_byte(imgAddr, 28)
-    pixelOffset = os_read_int32(imgAddr, 10)
+    width = FFI.Memory.readInt32(imgAddr, 18)
+    height = FFI.Memory.readInt32(imgAddr, 22)
+    bpp = FFI.Memory.readByte(imgAddr, 28)
+    pixelOffset = FFI.Memory.readInt32(imgAddr, 10)
 
     totalBytes = len(imgData)
     pixelBytes = totalBytes - pixelOffset
@@ -45,15 +45,15 @@ export task hasSecret(bmpPath) {
         when len(imgData) < 54 + (HEADER_SIZE * 8) { give false }
 
         imgBuf = buffer(imgData)
-        imgAddr = os_buffer_addr(imgBuf)
-        pixelOffset = os_read_int32(imgAddr, 10)
+        imgAddr = Buffer.address(imgBuf)
+        pixelOffset = FFI.Memory.readInt32(imgAddr, 10)
 
         magic = ""
         bitIdx = 0
         repeat byteIdx = 0 to 3 {
             val = 0
             repeat b = 0 to 7 {
-                pxVal = os_read_byte(imgAddr, pixelOffset + bitIdx)
+                pxVal = FFI.Memory.readByte(imgAddr, pixelOffset + bitIdx)
                 bit = pxVal & 1
                 val = (val << 1) | bit
                 bitIdx = bitIdx + 1
@@ -73,13 +73,13 @@ export task encode(inputBmpPath, outputBmpPath, secretText, password = nil) {
     }
 
     imgBuf = buffer(imgData)
-    imgAddr = os_buffer_addr(imgBuf)
+    imgAddr = Buffer.address(imgBuf)
 
-    when os_read_byte(imgAddr, 0) != 0x42 or os_read_byte(imgAddr, 1) != 0x4D {
+    when FFI.Memory.readByte(imgAddr, 0) != 0x42 or FFI.Memory.readByte(imgAddr, 1) != 0x4D {
         throw "Invalid BMP file: missing BM header"
     }
 
-    pixelOffset = os_read_int32(imgAddr, 10)
+    pixelOffset = FFI.Memory.readInt32(imgAddr, 10)
     totalBytes = len(imgData)
     pixelBytes = totalBytes - pixelOffset
 
@@ -96,53 +96,53 @@ export task encode(inputBmpPath, outputBmpPath, secretText, password = nil) {
     }
 
     payBuf = buffer(totalSecretBytes)
-    payAddr = os_buffer_addr(payBuf)
+    payAddr = Buffer.address(payBuf)
 
     # 1. Magic "EZST"
-    os_write_byte(payAddr, 0, 0x45)
-    os_write_byte(payAddr, 1, 0x5A)
-    os_write_byte(payAddr, 2, 0x53)
-    os_write_byte(payAddr, 3, 0x54)
+    FFI.Memory.writeByte(payAddr, 0, 0x45)
+    FFI.Memory.writeByte(payAddr, 1, 0x5A)
+    FFI.Memory.writeByte(payAddr, 2, 0x53)
+    FFI.Memory.writeByte(payAddr, 3, 0x54)
 
     # 2. Length (u32 little endian)
-    os_write_int32(payAddr, 4, secretLen)
+    FFI.Memory.writeInt32(payAddr, 4, secretLen)
 
     # 3. Flags (0 = plaintext, 1 = encrypted)
     when isEnc {
-        os_write_byte(payAddr, 8, 1)
+        FFI.Memory.writeByte(payAddr, 8, 1)
     } other {
-        os_write_byte(payAddr, 8, 0)
+        FFI.Memory.writeByte(payAddr, 8, 0)
     }
 
     # 4. Checksum (u16 little endian)
-    os_write_byte(payAddr, 9, checkSum & 255)
-    os_write_byte(payAddr, 10, (checkSum >> 8) & 255)
+    FFI.Memory.writeByte(payAddr, 9, checkSum & 255)
+    FFI.Memory.writeByte(payAddr, 10, (checkSum >> 8) & 255)
 
     # 5. Payload Data
     secBuf = buffer(secretText)
-    secAddr = os_buffer_addr(secBuf)
+    secAddr = Buffer.address(secBuf)
     passLen = 0
     when isEnc { passLen = len(password) }
 
     repeat i = 0 to secretLen - 1 {
-        bVal = os_read_byte(secAddr, i)
+        bVal = FFI.Memory.readByte(secAddr, i)
         when isEnc {
             keyCh = ord(substr(password, i % passLen, 1))
             bVal = bVal ^ keyCh
         }
-        os_write_byte(payAddr, HEADER_SIZE + i, bVal)
+        FFI.Memory.writeByte(payAddr, HEADER_SIZE + i, bVal)
     }
 
     # Embed bits into pixel bytes
     bitIdx = 0
     repeat byteIdx = 0 to totalSecretBytes - 1 {
-        curByte = os_read_byte(payAddr, byteIdx)
+        curByte = FFI.Memory.readByte(payAddr, byteIdx)
         repeat b = 0 to 7 {
             bit = (curByte >> (7 - b)) & 1
             targetAddr = pixelOffset + bitIdx
-            origPixelVal = os_read_byte(imgAddr, targetAddr)
+            origPixelVal = FFI.Memory.readByte(imgAddr, targetAddr)
             newPixelVal = (origPixelVal & 254) | bit
-            os_write_byte(imgAddr, targetAddr, newPixelVal)
+            FFI.Memory.writeByte(imgAddr, targetAddr, newPixelVal)
             bitIdx = bitIdx + 1
         }
     }
@@ -158,8 +158,8 @@ export task decode(bmpPath, password = nil) {
     }
 
     imgBuf = buffer(imgData)
-    imgAddr = os_buffer_addr(imgBuf)
-    pixelOffset = os_read_int32(imgAddr, 10)
+    imgAddr = Buffer.address(imgBuf)
+    pixelOffset = FFI.Memory.readInt32(imgAddr, 10)
 
     # Read Header (HEADER_SIZE bytes = 88 bits)
     headerBytes = []
@@ -167,7 +167,7 @@ export task decode(bmpPath, password = nil) {
     repeat byteIdx = 0 to HEADER_SIZE - 1 {
         val = 0
         repeat b = 0 to 7 {
-            pxVal = os_read_byte(imgAddr, pixelOffset + bitIdx)
+            pxVal = FFI.Memory.readByte(imgAddr, pixelOffset + bitIdx)
             bit = pxVal & 1
             val = (val << 1) | bit
             bitIdx = bitIdx + 1
@@ -198,12 +198,12 @@ export task decode(bmpPath, password = nil) {
     when isEnc { passLen = len(password) }
 
     outBuf = buffer(secretLen)
-    outAddr = os_buffer_addr(outBuf)
+    outAddr = Buffer.address(outBuf)
 
     repeat byteIdx = 0 to secretLen - 1 {
         val = 0
         repeat b = 0 to 7 {
-            pxVal = os_read_byte(imgAddr, pixelOffset + bitIdx)
+            pxVal = FFI.Memory.readByte(imgAddr, pixelOffset + bitIdx)
             bit = pxVal & 1
             val = (val << 1) | bit
             bitIdx = bitIdx + 1
@@ -214,7 +214,7 @@ export task decode(bmpPath, password = nil) {
             val = val ^ keyCh
         }
 
-        os_write_byte(outAddr, byteIdx, val)
+        FFI.Memory.writeByte(outAddr, byteIdx, val)
     }
 
     give buf_to_str(outBuf)

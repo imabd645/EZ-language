@@ -12,6 +12,22 @@
 
 namespace fs = std::filesystem;
 
+namespace {
+bool expressionPath(ExprPtr expr, std::string& path) {
+    if (!expr) return false;
+    if (auto** identifier = std::get_if<IdentifierExpr*>(&expr->variant)) {
+        path = (*identifier)->name;
+        return true;
+    }
+    if (auto** property = std::get_if<PropertyAccessExpr*>(&expr->variant)) {
+        if (!expressionPath((*property)->object, path)) return false;
+        path += "." + (*property)->property;
+        return true;
+    }
+    return false;
+}
+}
+
 void PermissionReport::addFinding(const PermissionFinding& finding) {
     findings.push_back(finding);
 
@@ -292,19 +308,19 @@ void PermissionScanner::scanExpression(ExprPtr expr, const std::string& currentF
             if (node->callee) {
                 if (auto** idPtr = std::get_if<IdentifierExpr*>(&node->callee->variant)) {
                     funcName = (*idPtr)->name;
-                } else if (auto** propPtr = std::get_if<PropertyAccessExpr*>(&node->callee->variant)) {
-                    if (auto** objId = std::get_if<IdentifierExpr*>(&(*propPtr)->object->variant)) {
-                        if ((*objId)->name == "FFI") {
-                            PermissionFinding f;
-                            f.type = "FFI";
-                            f.operation = "FFI." + (*propPtr)->property;
-                            f.target = (!node->arguments.empty()) ? extractStringLiteral(node->arguments[0]) : "";
-                            f.file = currentFile;
-                            f.line = expr->line;
-                            f.column = expr->column;
-                            report.addFinding(f);
-                        }
-                    }
+                }
+                std::string calleePath;
+                if (expressionPath(node->callee, calleePath) &&
+                    (calleePath.rfind("FFI.", 0) == 0 || calleePath.rfind("Buffer.", 0) == 0)) {
+                    PermissionFinding f;
+                    f.type = "FFI";
+                    f.operation = calleePath;
+                    f.target = (!node->arguments.empty())
+                        ? extractStringLiteral(node->arguments[0]) : "<dynamic>";
+                    f.file = currentFile;
+                    f.line = expr->line;
+                    f.column = expr->column;
+                    report.addFinding(f);
                 }
             }
 

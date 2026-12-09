@@ -1,6 +1,6 @@
 // ============================================================================
 // ezos / ffi.ez -- Cross-platform FFI binding layer (Windows + POSIX/Linux/macOS)
-// All os_load_lib / os_get_func / os_call usage lives here.
+// All FFI.Library.load / FFI.Library.getFunction / FFI.Call.call usage lives here.
 // ============================================================================
 
 __os_name = "windows"
@@ -23,12 +23,12 @@ __ntdll = nil
 __libc = nil
 
 when __is_win {
-    try { __k32 = os_load_lib("Kernel32.dll") } catch e {}
-    try { __u32 = os_load_lib("User32.dll") } catch e {}
-    try { __msv = os_load_lib("msvcrt.dll") } catch e {}
-    try { __s32 = os_load_lib("shell32.dll") } catch e {}
-    try { __adv32 = os_load_lib("Advapi32.dll") } catch e {}
-    try { __ntdll = os_load_lib("ntdll.dll") } catch e {}
+    try { __k32 = FFI.Library.load("Kernel32.dll") } catch e {}
+    try { __u32 = FFI.Library.load("User32.dll") } catch e {}
+    try { __msv = FFI.Library.load("msvcrt.dll") } catch e {}
+    try { __s32 = FFI.Library.load("shell32.dll") } catch e {}
+    try { __adv32 = FFI.Library.load("Advapi32.dll") } catch e {}
+    try { __ntdll = FFI.Library.load("ntdll.dll") } catch e {}
 } other {
     candidates = []
     when __is_mac {
@@ -39,7 +39,7 @@ when __is_win {
 
     get cand in candidates {
         try {
-            h = os_load_lib(cand)
+            h = FFI.Library.load(cand)
             when typeOf(h) != "nil" and h != 0 and h != nil {
                 __libc = h
                 escape
@@ -53,7 +53,7 @@ task _safeFunc(libHandle, funcName) {
         give nil
     }
     try {
-        give os_get_func(libHandle, funcName)
+        give FFI.Library.getFunction(libHandle, funcName)
     } catch e {
         give nil
     }

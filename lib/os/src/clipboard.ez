@@ -12,24 +12,24 @@ export model OSClipboard {
 
     task read() {
         when OSFFI.isWindows and OSFFI.openClipboard != nil {
-            opened = os_call(OSFFI.openClipboard, "int", 0)
+            opened = FFI.Call.call(OSFFI.openClipboard, "int", 0)
             when opened == 0 { give "" }
 
-            hData = os_call(OSFFI.getClipboardData, "ptr", CF_TEXT)
+            hData = FFI.Call.call(OSFFI.getClipboardData, "ptr", CF_TEXT)
             when hData == 0 {
-                os_call(OSFFI.closeClipboard, "int")
+                FFI.Call.call(OSFFI.closeClipboard, "int")
                 give ""
             }
 
-            ptr = os_call(OSFFI.globalLock, "ptr", hData)
+            ptr = FFI.Call.call(OSFFI.globalLock, "ptr", hData)
             when ptr == 0 {
-                os_call(OSFFI.closeClipboard, "int")
+                FFI.Call.call(OSFFI.closeClipboard, "int")
                 give ""
             }
 
-            text = os_read_string_ptr(ptr)
-            os_call(OSFFI.globalUnlock, "int", hData)
-            os_call(OSFFI.closeClipboard, "int")
+            text = FFI.Memory.readString(ptr)
+            FFI.Call.call(OSFFI.globalUnlock, "int", hData)
+            FFI.Call.call(OSFFI.closeClipboard, "int")
             give text
         } other when OSFFI.isMacOS {
             // macOS pbpaste
@@ -55,21 +55,21 @@ export model OSClipboard {
         textStr = str(text)
         when OSFFI.isWindows and OSFFI.openClipboard != nil {
             l = len(textStr)
-            hMem = os_call(OSFFI.globalAlloc, "ptr", GMEM_MOVEABLE, l + 1)
+            hMem = FFI.Call.call(OSFFI.globalAlloc, "ptr", GMEM_MOVEABLE, l + 1)
             when hMem == 0 { give false }
 
-            ptr = os_call(OSFFI.globalLock, "ptr", hMem)
+            ptr = FFI.Call.call(OSFFI.globalLock, "ptr", hMem)
             when ptr == 0 { give false }
 
-            os_write_string(ptr, 0, textStr)
-            os_call(OSFFI.globalUnlock, "int", hMem)
+            FFI.Memory.writeString(ptr, 0, textStr)
+            FFI.Call.call(OSFFI.globalUnlock, "int", hMem)
 
-            opened = os_call(OSFFI.openClipboard, "int", 0)
+            opened = FFI.Call.call(OSFFI.openClipboard, "int", 0)
             when opened == 0 { give false }
 
-            os_call(OSFFI.emptyClipboard, "int")
-            os_call(OSFFI.setClipboardData, "ptr", CF_TEXT, hMem)
-            os_call(OSFFI.closeClipboard, "int")
+            FFI.Call.call(OSFFI.emptyClipboard, "int")
+            FFI.Call.call(OSFFI.setClipboardData, "ptr", CF_TEXT, hMem)
+            FFI.Call.call(OSFFI.closeClipboard, "int")
             give true
         } other when OSFFI.isMacOS {
             try {

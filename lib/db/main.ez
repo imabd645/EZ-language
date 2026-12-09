@@ -10,7 +10,7 @@
 //   d.close()
 //
 // This used to carry its own copy of the SQLite C binding -- twenty-three
-// os_get_func calls, its own handle management, its own row reader. The
+// FFI.Library.getFunction calls, its own handle management, its own row reader. The
 // `sqlite` package already does all of that, so this is now a thin layer over
 // it and the duplicate binding is gone.
 //

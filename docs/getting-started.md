@@ -90,7 +90,7 @@ than a build failure, since GUI registration is compiled out.
 ez --help             # show usage
 ez hello.ez           # run a script
 ez --trace hello.ez   # run with bytecode execution tracing
-ez doc os_alloc       # show documentation for a builtin
+ez doc FFI.Memory.alloc       # show documentation for a builtin
 ez doc --list         # list documented builtins and APIs
 ez doctor             # check the interpreter and adjacent standard library
 ez explain "Cannot index nil"

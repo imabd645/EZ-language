@@ -181,7 +181,7 @@ result.
 | `http_parse_request(raw)` | Parse a raw HTTP request string |
 
 > `http_put`, `http_delete`, and `startServer(port, handler)` are **not**
-> present as C++ builtins. Use `os_call`/FFI or an `ezlib` package
+> present as C++ builtins. Use `FFI.Call.call`/FFI or an `ezlib` package
 > (e.g. `serve`) for those.
 
 ## Math functions
@@ -340,11 +340,11 @@ EZ provides powerful `__` prefixed low-level builtins for telemetry, debugging, 
 | `__vm_instruction_count()` / `__vm_reset_instruction_count()` | Count the exact number of bytecode instructions executed in this VM. |
 | `__vm_get_max_instructions()` / `__vm_set_max_instructions(n)` | Get/Set the absolute limit on instructions executed (used for strict sandboxing). |
 
-## Native FFI (`os_*`)
+## Native FFI (`FFI.*`)
 
 See [ffi-and-gui.md](ffi-and-gui.md) for the full FFI reference, including
-`os_load_lib`, `os_get_func`, `os_call`, `os_call_sig`, `os_call_sig_arr`,
-`os_ffi_create_callback`, the `os_read_*`/`os_write_*` memory family, and
+`FFI.Library.load`, `FFI.Library.getFunction`, `FFI.Call.call`, `FFI.Call.callTyped`, `FFI.Call.callTypedArray`,
+`FFI.Callback.create`, the `FFI.Memory.read*`/`FFI.Memory.write*` family, and
 struct layout helpers. The FFI mechanism itself is cross-platform; only the
 specific system DLLs you choose to load (Kernel32, User32, msvcrt, etc.)
 are Windows-specific.

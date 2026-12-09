@@ -7,6 +7,7 @@
 #include <variant>
 #include <memory>
 #include "runtime/Value.h"
+#include "runtime/DeclarationMetadata.h"
 
 // ============================================================================
 // EZ Bytecode Instruction Set (Stack-based VM)
@@ -375,6 +376,7 @@ struct BytecodeFunction {
     // What was called at each call site, for error messages. Sorted by offset
     // as the compiler emits calls in order.
     std::vector<CallSiteInfo> callSites;
+    std::shared_ptr<DeclarationMetadata> attributes;
 
     // The name called at `offset`, or "" if this call site was not recorded
     // (a computed callee has no name to report).

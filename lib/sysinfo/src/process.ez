@@ -13,20 +13,20 @@ export task processes(maxCount = 500) {
 
     when fnSnap == nil or fnFirst == nil { give procs }
 
-    h = os_call(fnSnap, "ptr", 2, 0) # TH32CS_SNAPPROCESS = 2
+    h = FFI.Call.call(fnSnap, "ptr", 2, 0) # TH32CS_SNAPPROCESS = 2
     when h == 0 or h == -1 { give procs }
 
     buf = buffer(568)
-    addr = os_buffer_addr(buf)
-    os_write_int32(addr, 0, 568)
+    addr = Buffer.address(buf)
+    FFI.Memory.writeInt32(addr, 0, 568)
 
-    ok = os_call(fnFirst, "int", h, addr)
+    ok = FFI.Call.call(fnFirst, "int", h, addr)
     count = 0
 
     while ok != 0 and count < maxCount {
-        pid = os_read_int32(addr, 8)
-        threads = os_read_int32(addr, 28)
-        ppid = os_read_int32(addr, 32)
+        pid = FFI.Memory.readInt32(addr, 8)
+        threads = FFI.Memory.readInt32(addr, 28)
+        ppid = FFI.Memory.readInt32(addr, 32)
         name = readZeroTerminatedString(addr + 44, 260)
 
         when len(name) > 0 {
@@ -38,10 +38,10 @@ export task processes(maxCount = 500) {
             })
             count = count + 1
         }
-        ok = os_call(fnNext, "int", h, addr)
+        ok = FFI.Call.call(fnNext, "int", h, addr)
     }
 
-    os_call(fnClose, "int", h)
+    FFI.Call.call(fnClose, "int", h)
     give procs
 }
 
@@ -68,13 +68,13 @@ export task kill(pid) {
     fnClose = __SysFFI["CloseHandle"]
 
     # PROCESS_TERMINATE = 0x0001
-    hProc = os_call(fnOpen, "ptr", 1, 0, pid)
+    hProc = FFI.Call.call(fnOpen, "ptr", 1, 0, pid)
     when hProc == 0 or hProc == -1 {
         system("taskkill /F /PID " + str(pid) + " > nul 2>&1")
         give true
     }
 
-    res = os_call(fnTerm, "int", hProc, 1)
-    os_call(fnClose, "int", hProc)
+    res = FFI.Call.call(fnTerm, "int", hProc, 1)
+    FFI.Call.call(fnClose, "int", hProc)
     give res != 0
 }

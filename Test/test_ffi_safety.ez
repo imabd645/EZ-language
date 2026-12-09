@@ -5,7 +5,7 @@ bad_ptr = 3735928559
 try {
     out "Deliberately corrupting FFI pointer and calling it..."
     
-    os_call(bad_ptr, "int")
+    FFI.Call.call(bad_ptr, "int")
     out "FAIL: Invalid native call returned"
 } catch e {
     when str(e) == "os_call: Access violation or fatal memory fault inside native library." {
@@ -16,7 +16,7 @@ try {
 }
 
 try {
-    os_call_sig(bad_ptr, "int", [])
+    FFI.Call.callTyped(bad_ptr, "int", [])
     out "FAIL: Invalid typed native call returned"
 } catch e {
     when str(e) == "os_call: Access violation or fatal memory fault inside native library." {
@@ -28,7 +28,7 @@ try {
 
 try {
     out "\nDeliberately writing to a null pointer..."
-    os_write_double(0, 0, 100.0)
+    FFI.Memory.writeDouble(0, 0, 100.0)
     out "FAIL: Null pointer write returned"
 } catch e {
     when str(e) == "FFI memory access violation" {

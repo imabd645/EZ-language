@@ -38,11 +38,11 @@ task probe() {
     try {
         # EnumDynamicTimeZoneInformation is exported from KernelBase, not
         # kernel32 -- kernel32 only forwards the other two.
-        _lib = os_load_lib("kernelbase.dll")
+        _lib = FFI.Library.load("kernelbase.dll")
         when _lib == nil or _lib == 0 { give false }
-        _fnEnum = os_get_func(_lib, "EnumDynamicTimeZoneInformation")
-        _fnToLocal = os_get_func(_lib, "SystemTimeToTzSpecificLocalTimeEx")
-        _fnToUtc = os_get_func(_lib, "TzSpecificLocalTimeToSystemTimeEx")
+        _fnEnum = FFI.Library.getFunction(_lib, "EnumDynamicTimeZoneInformation")
+        _fnToLocal = FFI.Library.getFunction(_lib, "SystemTimeToTzSpecificLocalTimeEx")
+        _fnToUtc = FFI.Library.getFunction(_lib, "TzSpecificLocalTimeToSystemTimeEx")
         when _fnEnum == nil or _fnEnum == 0 { give false }
         when _fnToLocal == nil or _fnToLocal == 0 { give false }
         _ready = true
@@ -59,21 +59,21 @@ task loadZones() {
     when _zones != nil { give _zones }
     _zones = {}
     when probe() == false { give _zones }
-    buf = os_alloc(TZI_SIZE)
+    buf = FFI.Memory.alloc(TZI_SIZE)
     index = 0
     looping = true
     while looping {
-        rc = os_call(_fnEnum, "u32", index, buf)
+        rc = FFI.Call.call(_fnEnum, "u32", index, buf)
         when rc != 0 { looping = false }
         other {
             name = readWide(buf, TZI_KEYNAME_OFFSET, 128)
             bytes = []
-            repeat b = 0 to TZI_SIZE - 1 { push(bytes, os_read_byte(buf, b)) }
+            repeat b = 0 to TZI_SIZE - 1 { push(bytes, FFI.Memory.readByte(buf, b)) }
             when name != "" { _zones[name] = bytes }
             index = index + 1
         }
     }
-    os_free(buf)
+    FFI.Memory.free(buf)
     give _zones
 }
 
@@ -81,7 +81,7 @@ task readWide(buf, offset, maxChars) {
     result = ""
     i = 0
     while i < maxChars {
-        code = os_read_uint16(buf, offset + i * 2)
+        code = FFI.Memory.readUInt16(buf, offset + i * 2)
         when code == 0 { give result }
         when code < 128 { result = result + chr(code) }
         other { result = result + "?" }
@@ -91,23 +91,23 @@ task readWide(buf, offset, maxChars) {
 }
 
 task writeSystemTime(buf, y, mo, d, h, mi, s, ms) {
-    os_write_uint16(buf, 0, y)
-    os_write_uint16(buf, 2, mo)
-    os_write_uint16(buf, 4, 0)
-    os_write_uint16(buf, 6, d)
-    os_write_uint16(buf, 8, h)
-    os_write_uint16(buf, 10, mi)
-    os_write_uint16(buf, 12, s)
-    os_write_uint16(buf, 14, ms)
+    FFI.Memory.writeUInt16(buf, 0, y)
+    FFI.Memory.writeUInt16(buf, 2, mo)
+    FFI.Memory.writeUInt16(buf, 4, 0)
+    FFI.Memory.writeUInt16(buf, 6, d)
+    FFI.Memory.writeUInt16(buf, 8, h)
+    FFI.Memory.writeUInt16(buf, 10, mi)
+    FFI.Memory.writeUInt16(buf, 12, s)
+    FFI.Memory.writeUInt16(buf, 14, ms)
     give nil
 }
 
 task readSystemTime(buf) {
     give {
-        "year": os_read_uint16(buf, 0), "month": os_read_uint16(buf, 2),
-        "day": os_read_uint16(buf, 6), "hour": os_read_uint16(buf, 8),
-        "minute": os_read_uint16(buf, 10), "second": os_read_uint16(buf, 12),
-        "millisecond": os_read_uint16(buf, 14)
+        "year": FFI.Memory.readUInt16(buf, 0), "month": FFI.Memory.readUInt16(buf, 2),
+        "day": FFI.Memory.readUInt16(buf, 6), "hour": FFI.Memory.readUInt16(buf, 8),
+        "minute": FFI.Memory.readUInt16(buf, 10), "second": FFI.Memory.readUInt16(buf, 12),
+        "millisecond": FFI.Memory.readUInt16(buf, 14)
     }
 }
 
@@ -212,23 +212,23 @@ export task wallClockOf(utcMs, zone) {
     }
 
     parts = componentsUtc(utcMs)
-    tzi = os_alloc(TZI_SIZE)
+    tzi = FFI.Memory.alloc(TZI_SIZE)
     bytes = zones[resolved]
-    repeat b = 0 to TZI_SIZE - 1 { os_write_byte(tzi, b, bytes[b]) }
-    source = os_alloc(SYSTEMTIME_SIZE)
-    target = os_alloc(SYSTEMTIME_SIZE)
+    repeat b = 0 to TZI_SIZE - 1 { FFI.Memory.writeByte(tzi, b, bytes[b]) }
+    source = FFI.Memory.alloc(SYSTEMTIME_SIZE)
+    target = FFI.Memory.alloc(SYSTEMTIME_SIZE)
     writeSystemTime(source, parts["year"], parts["month"], parts["day"],
                     parts["hour"], parts["minute"], parts["second"], parts["millisecond"])
-    ok = os_call(_fnToLocal, "int", tzi, source, target)
+    ok = FFI.Call.call(_fnToLocal, "int", tzi, source, target)
     result = nil
     when ok != 0 {
         local = readSystemTime(target)
         result = timestampUtc(local["year"], local["month"], local["day"],
                               local["hour"], local["minute"], local["second"], local["millisecond"])
     }
-    os_free(tzi)
-    os_free(source)
-    os_free(target)
+    FFI.Memory.free(tzi)
+    FFI.Memory.free(source)
+    FFI.Memory.free(target)
     when result == nil {
         throw Exception(`datetime: could not convert to '{resolved}'`)
     }
@@ -255,23 +255,23 @@ export task instantOf(localMs, zone) {
     }
 
     parts = componentsUtc(localMs)
-    tzi = os_alloc(TZI_SIZE)
+    tzi = FFI.Memory.alloc(TZI_SIZE)
     bytes = zones[resolved]
-    repeat b = 0 to TZI_SIZE - 1 { os_write_byte(tzi, b, bytes[b]) }
-    source = os_alloc(SYSTEMTIME_SIZE)
-    target = os_alloc(SYSTEMTIME_SIZE)
+    repeat b = 0 to TZI_SIZE - 1 { FFI.Memory.writeByte(tzi, b, bytes[b]) }
+    source = FFI.Memory.alloc(SYSTEMTIME_SIZE)
+    target = FFI.Memory.alloc(SYSTEMTIME_SIZE)
     writeSystemTime(source, parts["year"], parts["month"], parts["day"],
                     parts["hour"], parts["minute"], parts["second"], parts["millisecond"])
-    ok = os_call(_fnToUtc, "int", tzi, source, target)
+    ok = FFI.Call.call(_fnToUtc, "int", tzi, source, target)
     result = nil
     when ok != 0 {
         utc = readSystemTime(target)
         result = timestampUtc(utc["year"], utc["month"], utc["day"],
                               utc["hour"], utc["minute"], utc["second"], utc["millisecond"])
     }
-    os_free(tzi)
-    os_free(source)
-    os_free(target)
+    FFI.Memory.free(tzi)
+    FFI.Memory.free(source)
+    FFI.Memory.free(target)
     when result == nil {
         throw Exception(`datetime: could not convert from '{resolved}'`)
     }
@@ -334,12 +334,12 @@ task pad2(value) {
 
 export task localZone() {
     when probe() == false { give "UTC" }
-    fn = os_get_func(_lib, "GetDynamicTimeZoneInformation")
+    fn = FFI.Library.getFunction(_lib, "GetDynamicTimeZoneInformation")
     when fn == nil or fn == 0 { give "UTC" }
-    buf = os_alloc(TZI_SIZE)
-    os_call(fn, "u32", buf)
+    buf = FFI.Memory.alloc(TZI_SIZE)
+    FFI.Call.call(fn, "u32", buf)
     name = readWide(buf, TZI_KEYNAME_OFFSET, 128)
-    os_free(buf)
+    FFI.Memory.free(buf)
     when name == "" { give "UTC" }
     give name
 }

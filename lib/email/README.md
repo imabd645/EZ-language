@@ -2,7 +2,7 @@
 
 **SMTP email for EZ — pure libcurl FFI, no C++ glue.**
 
-`email` is an SMTP client library for the [EZ programming language](https://github.com) that lets you send plain-text, HTML, and multipart emails with attachments, directly over `libcurl`. There is no compiled C++ extension in this package — every call into the operating system goes through EZ's built-in FFI (`os_load_lib` / `os_get_func` / `os_call`), all funneled through a single file (`src/ffi.ez`) so the rest of the library stays pure EZ.
+`email` is an SMTP client library for the [EZ programming language](https://github.com) that lets you send plain-text, HTML, and multipart emails with attachments, directly over `libcurl`. There is no compiled C++ extension in this package — every call into the operating system goes through EZ's built-in FFI (`FFI.Library.load` / `FFI.Library.getFunction` / `FFI.Call.call`), all funneled through a single file (`src/ffi.ez`) so the rest of the library stays pure EZ.
 
 ```
 version: 2.0
@@ -52,7 +52,7 @@ version: 2.0
 
 ## Requirements
 
-- The **EZ** runtime, with FFI (`os_load_lib`, `os_get_func`, `os_call`) available.
+- The **EZ** runtime, with FFI (`FFI.Library.load`, `FFI.Library.getFunction`, `FFI.Call.call`) available.
 - A 64-bit **libcurl** DLL on `PATH`:
   - `libcurl-4.dll` (tried first — shipped with most EZ distributions), or
   - `libcurl.dll` (fallback name used by some Windows installs).
@@ -294,7 +294,7 @@ try {
                                               msvcrt.dll
 ```
 
-- **`src/ffi.ez`** is the *only* file allowed to call `os_load_lib`, `os_get_func`, or `os_call`. If libcurl's C API shape ever changes, this is the only file that needs to change.
+- **`src/ffi.ez`** is the *only* file allowed to call `FFI.Library.load`, `FFI.Library.getFunction`, or `FFI.Call.call`. If libcurl's C API shape ever changes, this is the only file that needs to change.
 - **`src/mime.ez`** owns all payload string-building. It never touches curl or file I/O.
 - **`src/client.ez`** owns the curl handle and temp-file lifecycle. It never touches payload formatting.
 - **`src/message.ez`** is a pure data builder with no I/O and no FFI at all.

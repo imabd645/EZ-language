@@ -94,7 +94,7 @@ cooperative async I/O over a libuv event loop, plus `Mutex`, `Atomic`, and
 
 ### Can EZ call native/system libraries?
 Yes, via the `os_*` FFI family — load a shared library, resolve a symbol,
-and call it with up to 12 arguments (or use `os_call_sig` for
+and call it with up to 12 arguments (or use `FFI.Call.callTyped` for
 floating-point parameters), including callback support so native code can
 call back into EZ. See [ffi-and-gui.md](ffi-and-gui.md).
 

@@ -213,24 +213,24 @@ EZ can interact with native C-compiled DLLs directly. This is extremely powerful
 ### FFI Example: Calling Windows API `MessageBoxA`
 ```ez
 // 1. Load the native Windows DLL
-user32 = os_load_lib("user32.dll")
+user32 = FFI.Library.load("user32.dll")
 
 // 2. Extract the function pointer
-MessageBoxA = os_get_func(user32, "MessageBoxA")
+MessageBoxA = FFI.Library.getFunction(user32, "MessageBoxA")
 
 // 3. Allocate a string buffer in raw memory for the title and text
-titlePtr = os_alloc(256)
-textPtr = os_alloc(256)
-os_write_string(titlePtr, 0, "FFI Alert")
-os_write_string(textPtr, 0, "Hello directly from user32.dll!")
+titlePtr = FFI.Memory.alloc(256)
+textPtr = FFI.Memory.alloc(256)
+FFI.Memory.writeString(titlePtr, 0, "FFI Alert")
+FFI.Memory.writeString(textPtr, 0, "Hello directly from user32.dll!")
 
 // 4. Call the function: HWND (0), Text (ptr), Title (ptr), Type (0)
-// os_call(funcPtr, returnType, args...)
-result = os_call(MessageBoxA, "int", 0, textPtr, titlePtr, 0)
+// FFI.Call.call(funcPtr, returnType, args...)
+result = FFI.Call.call(MessageBoxA, "int", 0, textPtr, titlePtr, 0)
 
 // 5. CRITICAL: Free the unmanaged memory!
-os_free(titlePtr)
-os_free(textPtr)
+FFI.Memory.free(titlePtr)
+FFI.Memory.free(textPtr)
 ```
 
 ## 7. The Standard Library Modules (`lib/`)
@@ -254,6 +254,6 @@ These packages are automatically resolved by the VM's module loader, which searc
 - **Regex Invalid Syntax**: Passing an invalid regular expression string to `reMatch` or `reSearch` will cause a runtime exception to bubble up from the internal regex engine. Always wrap user-supplied regex strings in a `try/catch`.
 - **String Out of Bounds**: Calling `substr` or `substring` with indices larger than the string length will result in an "out of bounds" fatal error. Always check `len()` first!
 - **Network Failures & Timeouts**: `http_get` and `http_post` operate synchronously and will actively throw a catchable exception if the connection fails or times out. However, `fetch` (which is asynchronous) **does not throw**. If `fetch` fails, its Future will resolve to a dictionary containing an error key (e.g., `{"error": "Fetch failed: Could not connect to server"}`). Always check for this key when awaiting `fetch`.
-- **FFI Memory Leaks**: Memory allocated via `os_alloc` completely bypasses the EZ Garbage Collector. If you fail to call `os_free()`, your script will leak memory indefinitely.
-- **Access Violation (0xC0000005)**: Thanks to the SAFE_MEMORY_OP macro, using `os_read_byte`, `os_write_byte`, or passing bad pointers to `os_call` will trigger an OS-level Access Violation that is safely intercepted by the VM and converted into a catchable `FFI memory access violation` exception, preventing the interpreter from crashing!
+- **FFI Memory Leaks**: Memory allocated via `FFI.Memory.alloc` completely bypasses the EZ Garbage Collector. If you fail to call `FFI.Memory.free()`, your script will leak memory indefinitely.
+- **Access Violation (0xC0000005)**: Thanks to the SAFE_MEMORY_OP macro, using `FFI.Memory.readByte`, `FFI.Memory.writeByte`, or passing bad pointers to `FFI.Call.call` will trigger an OS-level Access Violation that is safely intercepted by the VM and converted into a catchable `FFI memory access violation` exception, preventing the interpreter from crashing!
 

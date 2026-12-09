@@ -4,6 +4,7 @@
 #include "AST_Core.h"
 #include "AST_Expr.h"
 #include "ASTArena.h"
+#include "runtime/DeclarationMetadata.h"
 
 // Block of statements
 
@@ -114,6 +115,7 @@ struct TaskStmt {
     bool isCached = false;
     RateLimitConfig* rateLimit = nullptr; // nullptr = not rate limited
     std::vector<ExprPtr> userDecorators; // Custom user-defined decorators
+    std::shared_ptr<DeclarationMetadata> attributes;
     std::vector<std::string> typeParams;
     
     TaskStmt(const std::string& name, std::vector<std::string> params, std::vector<TypeASTPtr> paramTypes,
@@ -182,6 +184,7 @@ struct ModelMember {
     // decorators via the exact same `userDecorators` mechanism (see
     // TaskStmt's field of the same name).
     std::vector<ExprPtr> userDecorators;
+    std::shared_ptr<DeclarationMetadata> attributes;
 };
 
 // Static variable declaration (persistent across task calls)

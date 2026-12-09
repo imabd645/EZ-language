@@ -1513,14 +1513,115 @@ exists = hasattr(myDict, "name")
 
 ## FFI Builtins
 
-FFI APIs that accept pointer arguments accept both opaque `pointer` handles and
-legacy numeric addresses. `os_load_lib`, `os_get_func`, and `os_alloc` continue
-returning numeric addresses for backward compatibility; wrap them with
-`os_pointer()` to use opaque handles. This applies to the memory accessors,
-struct unpacking, `os_buffer_from_ptr`, library/function handles, and native
-function pointers. `os_struct_pack` accepts a pointer handle for a `ptr` field.
+### FFI
 
-### os_alloc
+**Members**: `Memory`, `Library`, `Call`, `Struct`, `Callback`, `Diagnostics`
+
+**Return**: Namespace container for native FFI APIs. Prefer namespaced members;
+legacy `os_*` globals remain temporarily available and warn once per symbol
+when called.
+
+**Example**:
+```ez
+ptr = FFI.Memory.alloc(16)
+FFI.Memory.free(ptr)
+```
+
+**Source**: `src/builtins/FFI/FFINamespaces.cpp`
+
+### FFI.Memory
+
+**Members**: Pointer creation/arithmetic, allocation/release, typed memory
+reads/writes, and C-string access. See the `FFI.Memory.*` entries below.
+
+**Source**: `src/builtins/FFI/FFINamespaces.cpp`
+
+### FFI.Library
+
+**Members**: `load`, `free`, `getFunction`
+
+**Source**: `src/builtins/FFI/FFINamespaces.cpp`
+
+### FFI.Call
+
+**Members**: `call`, `callTyped`, `callTypedArray`
+
+**Source**: `src/builtins/FFI/FFINamespaces.cpp`
+
+### FFI.Struct
+
+**Members**: `alloc`, `pack`, `unpack`
+
+**Source**: `src/builtins/FFI/FFINamespaces.cpp`
+
+### FFI.Callback
+
+**Members**: `proxyWndProc`, `create`, `free`, `isCallback`
+
+**Source**: `src/builtins/FFI/FFINamespaces.cpp`
+
+### FFI.Diagnostics
+
+**Members**: `resourceStats`
+
+**Source**: `src/builtins/FFI/FFINamespaces.cpp`
+
+### Buffer
+
+**Static methods**: `fromPointer(pointer, size) -> buffer`,
+`address(buffer) -> integer`
+
+`Buffer.fromPointer` copies the requested bytes into an EZ buffer;
+`Buffer.address` returns the current address of the buffer's storage.
+
+**Source**: `src/builtins/FFI/FFINamespaces.cpp`
+
+### deprecated
+
+**Syntax**: `@deprecated` or `@deprecated("replacement or reason")`
+
+**Example**:
+```ez
+@deprecated("Use newTask instead")
+task oldTask() { give newTask() }
+```
+
+The declaration remains callable; its first call in the process prints a
+warning. Applies to tasks and model methods.
+
+**Source**: `src/parser/ParserStmt.cpp`, `src/vm/BytecodeVMExecute.cpp`
+
+### unsafe
+
+**Syntax**: `@unsafe` or `@unsafe("reason")`
+
+Marks a declaration as unsafe and prints a warning on its first call.
+
+**Source**: `src/parser/ParserStmt.cpp`, `src/vm/BytecodeVMExecute.cpp`
+
+### unstable
+
+**Syntax**: `@unstable` or `@unstable("reason")`
+
+Marks a declaration as unstable and prints a warning on its first call.
+
+**Source**: `src/parser/ParserStmt.cpp`, `src/vm/BytecodeVMExecute.cpp`
+
+### platform
+
+**Syntax**: `@platform("windows" | "macos" | "linux" | "posix")`
+
+Warns on calls made from a different platform than the named `os()` value.
+This is informational; it does not prevent execution.
+
+**Source**: `src/parser/ParserStmt.cpp`, `src/vm/BytecodeVMExecute.cpp`
+
+## FFI Legacy aliases
+
+### os_alloc / FFI.Memory.alloc
+
+**Deprecated alias**: Prefer `FFI.Memory.alloc`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_alloc(size: number) -> integer`
 
@@ -1535,7 +1636,10 @@ ptr = os_alloc(1024)
 
 **Source**: `src/builtins/FFI/FFIMemory.cpp`
 
-### os_pointer
+### os_pointer / FFI.Memory.pointer
+
+**Deprecated alias**: Prefer `FFI.Memory.pointer`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_pointer(address: integer) -> pointer`
 
@@ -1550,7 +1654,10 @@ ptr = os_pointer(os_alloc(1024))
 
 **Source**: `src/builtins/FFI/FFIMemory.cpp`
 
-### os_pointer_address
+### os_pointer_address / FFI.Memory.pointerAddress
+
+**Deprecated alias**: Prefer `FFI.Memory.pointerAddress`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_pointer_address(ptr: pointer) -> integer`
 
@@ -1565,7 +1672,10 @@ address = os_pointer_address(ptr)
 
 **Source**: `src/builtins/FFI/FFIMemory.cpp`
 
-### os_pointer_add
+### os_pointer_add / FFI.Memory.pointerAdd
+
+**Deprecated alias**: Prefer `FFI.Memory.pointerAdd`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_pointer_add(ptr: pointer, offset: integer) -> pointer`
 
@@ -1580,7 +1690,10 @@ field = os_pointer_add(ptr, 8)
 
 **Source**: `src/builtins/FFI/FFIMemory.cpp`
 
-### os_free
+### os_free / FFI.Memory.free
+
+**Deprecated alias**: Prefer `FFI.Memory.free`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_free(ptr: pointer | integer) -> nil`
 
@@ -1595,7 +1708,10 @@ os_free(ptr)
 
 **Source**: `src/builtins/FFI/FFIMemory.cpp`
 
-### os_read_uint64
+### os_read_uint64 / FFI.Memory.readUInt64
+
+**Deprecated alias**: Prefer `FFI.Memory.readUInt64`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_uint64(base: integer, offset: number) -> integer`
 
@@ -1610,7 +1726,10 @@ val = os_read_uint64(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_uint64
+### os_write_uint64 / FFI.Memory.writeUInt64
+
+**Deprecated alias**: Prefer `FFI.Memory.writeUInt64`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_uint64(base: integer, offset: number, value: number) -> nil`
 
@@ -1625,7 +1744,10 @@ os_write_uint64(ptr, 0, 42)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_int64
+### os_read_int64 / FFI.Memory.readInt64
+
+**Deprecated alias**: Prefer `FFI.Memory.readInt64`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_int64(base: integer, offset: number) -> integer`
 
@@ -1640,7 +1762,10 @@ val = os_read_int64(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_int64
+### os_write_int64 / FFI.Memory.writeInt64
+
+**Deprecated alias**: Prefer `FFI.Memory.writeInt64`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_int64(base: integer, offset: number, value: number) -> nil`
 
@@ -1655,7 +1780,10 @@ os_write_int64(ptr, 0, -42)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_uint32
+### os_read_uint32 / FFI.Memory.readUInt32
+
+**Deprecated alias**: Prefer `FFI.Memory.readUInt32`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_uint32(base: integer, offset: number) -> integer`
 
@@ -1670,7 +1798,10 @@ val = os_read_uint32(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_uint32
+### os_write_uint32 / FFI.Memory.writeUInt32
+
+**Deprecated alias**: Prefer `FFI.Memory.writeUInt32`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_uint32(base: integer, offset: number, value: number) -> nil`
 
@@ -1685,7 +1816,10 @@ os_write_uint32(ptr, 0, 42)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_int32
+### os_read_int32 / FFI.Memory.readInt32
+
+**Deprecated alias**: Prefer `FFI.Memory.readInt32`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_int32(base: integer, offset: number) -> integer`
 
@@ -1700,7 +1834,10 @@ val = os_read_int32(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_int32
+### os_write_int32 / FFI.Memory.writeInt32
+
+**Deprecated alias**: Prefer `FFI.Memory.writeInt32`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_int32(base: integer, offset: number, value: number) -> nil`
 
@@ -1715,7 +1852,10 @@ os_write_int32(ptr, 0, -42)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_uint16
+### os_read_uint16 / FFI.Memory.readUInt16
+
+**Deprecated alias**: Prefer `FFI.Memory.readUInt16`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_uint16(base: integer, offset: number) -> integer`
 
@@ -1730,7 +1870,10 @@ val = os_read_uint16(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_uint16
+### os_write_uint16 / FFI.Memory.writeUInt16
+
+**Deprecated alias**: Prefer `FFI.Memory.writeUInt16`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_uint16(base: integer, offset: number, value: number) -> nil`
 
@@ -1745,7 +1888,10 @@ os_write_uint16(ptr, 0, 42)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_int16
+### os_read_int16 / FFI.Memory.readInt16
+
+**Deprecated alias**: Prefer `FFI.Memory.readInt16`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_int16(base: integer, offset: number) -> integer`
 
@@ -1760,7 +1906,10 @@ val = os_read_int16(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_int16
+### os_write_int16 / FFI.Memory.writeInt16
+
+**Deprecated alias**: Prefer `FFI.Memory.writeInt16`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_int16(base: integer, offset: number, value: number) -> nil`
 
@@ -1775,7 +1924,10 @@ os_write_int16(ptr, 0, -42)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_float32
+### os_read_float32 / FFI.Memory.readFloat32
+
+**Deprecated alias**: Prefer `FFI.Memory.readFloat32`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_float32(base: integer, offset: number) -> number`
 
@@ -1790,7 +1942,10 @@ val = os_read_float32(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_float32
+### os_write_float32 / FFI.Memory.writeFloat32
+
+**Deprecated alias**: Prefer `FFI.Memory.writeFloat32`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_float32(base: integer, offset: number, value: number) -> nil`
 
@@ -1805,7 +1960,10 @@ os_write_float32(ptr, 0, 3.14)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_float64
+### os_read_float64 / FFI.Memory.readFloat64
+
+**Deprecated alias**: Prefer `FFI.Memory.readFloat64`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_float64(base: integer, offset: number) -> number`
 
@@ -1820,7 +1978,10 @@ val = os_read_float64(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_float64
+### os_write_float64 / FFI.Memory.writeFloat64
+
+**Deprecated alias**: Prefer `FFI.Memory.writeFloat64`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_float64(base: integer, offset: number, value: number) -> nil`
 
@@ -1835,7 +1996,10 @@ os_write_float64(ptr, 0, 3.14159)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_float
+### os_read_float / FFI.Memory.readFloat
+
+**Deprecated alias**: Prefer `FFI.Memory.readFloat`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_float(base: integer, offset: number) -> number`
 
@@ -1850,7 +2014,10 @@ val = os_read_float(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_float
+### os_write_float / FFI.Memory.writeFloat
+
+**Deprecated alias**: Prefer `FFI.Memory.writeFloat`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_float(base: integer, offset: number, value: number) -> nil`
 
@@ -1865,7 +2032,10 @@ os_write_float(ptr, 0, 3.14)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_double
+### os_read_double / FFI.Memory.readDouble
+
+**Deprecated alias**: Prefer `FFI.Memory.readDouble`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_double(base: integer, offset: number) -> number`
 
@@ -1880,7 +2050,10 @@ val = os_read_double(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_double
+### os_write_double / FFI.Memory.writeDouble
+
+**Deprecated alias**: Prefer `FFI.Memory.writeDouble`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_double(base: integer, offset: number, value: number) -> nil`
 
@@ -1895,7 +2068,10 @@ os_write_double(ptr, 0, 3.14159)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_byte
+### os_read_byte / FFI.Memory.readByte
+
+**Deprecated alias**: Prefer `FFI.Memory.readByte`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_byte(base: integer, offset: number) -> integer`
 
@@ -1910,7 +2086,10 @@ val = os_read_byte(ptr, 0)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_byte
+### os_write_byte / FFI.Memory.writeByte
+
+**Deprecated alias**: Prefer `FFI.Memory.writeByte`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_byte(base: integer, offset: number, value: number) -> nil`
 
@@ -1925,7 +2104,10 @@ os_write_byte(ptr, 0, 42)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_read_string_ptr
+### os_read_string_ptr / FFI.Memory.readString
+
+**Deprecated alias**: Prefer `FFI.Memory.readString`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_string_ptr(ptr: integer) -> string`
 
@@ -1940,7 +2122,10 @@ str = os_read_string_ptr(ptr)
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_write_string
+### os_write_string / FFI.Memory.writeString
+
+**Deprecated alias**: Prefer `FFI.Memory.writeString`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_write_string(base: integer, offset: number, text: string) -> nil`
 
@@ -1955,7 +2140,10 @@ os_write_string(ptr, 0, "hello")
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_load_lib
+### os_load_lib / FFI.Library.load
+
+**Deprecated alias**: Prefer `FFI.Library.load`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_load_lib(path: string) -> integer`
 
@@ -1970,7 +2158,10 @@ handle = os_load_lib("user32.dll")
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_free_lib
+### os_free_lib / FFI.Library.free
+
+**Deprecated alias**: Prefer `FFI.Library.free`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_free_lib(handle: pointer | integer) -> nil`
 
@@ -1983,7 +2174,10 @@ or when the operating-system loader fails to release it.
 
 **Source**: `src/builtins/FFI/FFICall.cpp`
 
-### os_ffi_resource_stats
+### os_ffi_resource_stats / FFI.Diagnostics.resourceStats
+
+**Deprecated alias**: Prefer `FFI.Diagnostics.resourceStats`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_ffi_resource_stats() -> dictionary`
 
@@ -1995,7 +2189,10 @@ Counts include only resources created and tracked by the FFI APIs.
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_get_func
+### os_get_func / FFI.Library.getFunction
+
+**Deprecated alias**: Prefer `FFI.Library.getFunction`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_get_func(handle: pointer | integer, name: string) -> integer`
 
@@ -2010,7 +2207,10 @@ func = os_get_func(handle, "MessageBoxA")
 
 **Source**: `src/builtins/FFI/FFI.cpp`
 
-### os_call
+### os_call / FFI.Call.call
+
+**Deprecated alias**: Prefer `FFI.Call.call`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_call(func: pointer | integer, retType: string, ...args: any) -> any`
 
@@ -2025,7 +2225,10 @@ result = os_call(func, "int", arg1, arg2)
 
 **Source**: `src/builtins/FFI/FFICall.cpp`
 
-### os_call_sig
+### os_call_sig / FFI.Call.callTyped
+
+**Deprecated alias**: Prefer `FFI.Call.callTyped`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_call_sig(func: pointer | integer, retType: string, sig: array, ...args: any) -> any`
 
@@ -2046,7 +2249,10 @@ remains signed 64-bit for compatibility; use `i32` for a C `int` return.
 
 **Source**: `src/builtins/FFI/FFICall.cpp`
 
-### os_call_sig_arr
+### os_call_sig_arr / FFI.Call.callTypedArray
+
+**Deprecated alias**: Prefer `FFI.Call.callTypedArray`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_call_sig_arr(func: pointer | integer, retType: string, sig: array, args: array) -> any`
 
@@ -2064,7 +2270,10 @@ exact argument-count requirement as `os_call_sig`.
 
 **Source**: `src/builtins/FFI/FFICall.cpp`
 
-### os_get_proxy_wndproc
+### os_get_proxy_wndproc / FFI.Callback.proxyWndProc
+
+**Deprecated alias**: Prefer `FFI.Callback.proxyWndProc`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_get_proxy_wndproc() -> integer`
 
@@ -2079,7 +2288,10 @@ proc = os_get_proxy_wndproc()
 
 **Source**: `src/builtins/FFI/FFICall.cpp`
 
-### os_ffi_create_callback
+### os_ffi_create_callback / FFI.Callback.create
+
+**Deprecated alias**: Prefer `FFI.Callback.create`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_ffi_create_callback(argumentTypes: string[], returnType: string, handler: callable) -> integer`
 
@@ -2102,7 +2314,10 @@ callback = os_ffi_create_callback(["i32"], "i32", increment)
 
 **Source**: `src/builtins/FFI/FFICallback.cpp`
 
-### os_ffi_free_callback
+### os_ffi_free_callback / FFI.Callback.free
+
+**Deprecated alias**: Prefer `FFI.Callback.free`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_ffi_free_callback(callback: pointer | integer) -> nil`
 
@@ -2115,7 +2330,10 @@ callback while it is executing reports a runtime error.
 
 **Source**: `src/builtins/FFI/FFICallback.cpp`
 
-### os_is_callback
+### os_is_callback / FFI.Callback.isCallback
+
+**Deprecated alias**: Prefer `FFI.Callback.isCallback`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_is_callback(value: pointer | integer) -> bool`
 
@@ -2132,7 +2350,10 @@ when os_is_callback(callback) {
 
 **Source**: `src/builtins/FFI/FFICallback.cpp`
 
-### os_read_string_ptr_n
+### os_read_string_ptr_n / FFI.Memory.readStringN
+
+**Deprecated alias**: Prefer `FFI.Memory.readStringN`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_read_string_ptr_n(pointer: pointer | integer, maxBytes: number) -> string`
 
@@ -2152,7 +2373,10 @@ text = os_read_string_ptr_n(ptr, 256)
 
 **Source**: `src/builtins/FFI/FFIMemory.cpp`
 
-### os_struct_alloc
+### os_struct_alloc / FFI.Struct.alloc
+
+**Deprecated alias**: Prefer `FFI.Struct.alloc`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_struct_alloc(layout: string[]) -> buffer`
 
@@ -2172,7 +2396,10 @@ buffer = os_struct_alloc(layout)
 
 **Source**: `src/builtins/FFI/FFIStruct.cpp`
 
-### os_struct_pack
+### os_struct_pack / FFI.Struct.pack
+
+**Deprecated alias**: Prefer `FFI.Struct.pack`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_struct_pack(layout: string[], values: any[], buffer?: buffer) -> buffer`
 
@@ -2191,7 +2418,10 @@ packed = os_struct_pack(["i32", "f64"], [7, 2.5])
 
 **Source**: `src/builtins/FFI/FFIStruct.cpp`
 
-### os_struct_unpack
+### os_struct_unpack / FFI.Struct.unpack
+
+**Deprecated alias**: Prefer `FFI.Struct.unpack`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_struct_unpack(layout: string[], source: buffer | pointer | integer) -> any[]`
 
@@ -2541,7 +2771,10 @@ str = buf_to_str(buf)
 
 **Source**: `src/builtins/buffer/Buffer.cpp`
 
-### os_buffer_from_ptr
+### os_buffer_from_ptr / Buffer.fromPointer
+
+**Deprecated alias**: Prefer `Buffer.fromPointer`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_buffer_from_ptr(ptr: pointer | integer, size: number) -> buffer`
 
@@ -2556,7 +2789,10 @@ buf = os_buffer_from_ptr(ptr, 1024)
 
 **Source**: `src/builtins/buffer/Buffer.cpp`
 
-### os_buffer_addr
+### os_buffer_addr / Buffer.address
+
+**Deprecated alias**: Prefer `Buffer.address`. This top-level name will be removed in a future release; calling it emits a warning.
+
 
 **Signature**: `os_buffer_addr(buf: buffer) -> integer`
 
@@ -4280,6 +4516,6 @@ from their native registration and implementation.
 
 ## Statistics
 
-- **Registered globals documented**: 313
-- **Subsystems**: 16 (Core, I/O, Date/Time, Math, String, Data, FFI, Concurrency, Buffer, GC, Console, GUI, Network, HTTP, Testing/Model Diagnostics, Internal Diagnostics)
-- **Classes**: 6 (Atomic, Channel, DateTime, Exception, File, Timer)
+- **Registered globals documented**: 315
+- **Subsystems**: 17 (Core, I/O, Date/Time, Math, String, Data, FFI, Concurrency, Buffer, GC, Console, GUI, Network, HTTP, Testing/Model Diagnostics, Internal Diagnostics, Declaration Attributes)
+- **Classes/namespaces**: 14 (Atomic, Channel, DateTime, Exception, File, Timer, FFI, FFI.Memory, FFI.Library, FFI.Call, FFI.Struct, FFI.Callback, FFI.Diagnostics, Buffer)

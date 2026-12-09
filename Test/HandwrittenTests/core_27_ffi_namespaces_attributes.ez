@@ -1,0 +1,68 @@
+out "=== FFI namespaces and declaration attributes ==="
+
+ptr = FFI.Memory.alloc(8)
+FFI.Memory.writeUInt64(ptr, 0, 42)
+assert(FFI.Memory.readUInt64(ptr, 0) == 42, "namespaced memory read/write")
+FFI.Memory.free(ptr)
+
+opaque = FFI.Memory.pointer(42)
+assert(FFI.Memory.pointerAddress(opaque) == 42, "namespaced pointer conversion")
+assert(FFI.Diagnostics.resourceStats()["allocations"] >= 0, "namespaced diagnostics")
+
+bufferValue = buffer(1)
+bufferCopy = Buffer.fromPointer(Buffer.address(bufferValue), 1)
+assert(buf_size(bufferCopy) == 1, "namespaced buffer pointer helpers")
+
+@deprecated("Use modernTask instead")
+task legacyTask(value) {
+    give value
+}
+
+task modernTask() {
+    give "modern"
+}
+
+assert(legacyTask(value = "legacy") == "legacy", "deprecated task preserves keyword arguments")
+assert(legacyTask(value = "again") == "again", "deprecated task remains callable")
+
+model LegacyModel {
+    @deprecated("Use modernMethod instead")
+    task oldMethod() {
+        give "old"
+    }
+
+    task modernMethod() {
+        give "new"
+    }
+}
+
+legacyInstance = LegacyModel()
+assert(legacyInstance.oldMethod() == "old", "deprecated model method remains callable")
+
+@unsafe("uses raw native memory")
+task markedUnsafe() {
+    give true
+}
+
+assert(markedUnsafe(), "@unsafe declaration remains callable")
+assert(markedUnsafe(), "@unsafe warning is non-fatal")
+
+@unstable("API may change")
+task markedUnstable() {
+    give true
+}
+
+assert(markedUnstable(), "@unstable declaration remains callable")
+
+@platform("windows")
+task currentPlatformOnly() {
+    give true
+}
+
+assert(currentPlatformOnly(), "@platform accepts the current platform")
+
+legacyStats = os_ffi_resource_stats()
+legacyStatsAgain = os_ffi_resource_stats()
+assert(legacyStatsAgain["allocations"] >= 0, "legacy FFI alias remains callable")
+
+out "PASS: namespaced APIs, attributes, and compatibility aliases"

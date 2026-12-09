@@ -114,8 +114,8 @@ returned an HTML error page, which is much easier to see than "invalid JSON".
 
 ## Binary
 
-Bodies are byte-exact in both directions. `os_write_string` copies the whole
-string with one memcpy on the way out and `os_buffer_from_ptr` copies back the
+Bodies are byte-exact in both directions. `FFI.Memory.writeString` copies the whole
+string with one memcpy on the way out and `Buffer.fromPointer` copies back the
 same way, so an image survives the round trip.
 
 ```ez

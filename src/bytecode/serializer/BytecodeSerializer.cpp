@@ -322,10 +322,9 @@ void BytecodeSerializer::serialize(const std::shared_ptr<BytecodeFunction>& func
     // Magic header
     // EZC2: the CLOSURE upvalue descriptor grew from 2 bytes to 3 (the capture
     // index is now 16-bit), so an EZC1 file cannot be decoded by this VM.
-    // EZC3: each function now carries its call-site name table, so a bundled
-    // program reports "'save' is nil" like a script does instead of falling
-    // back to the bare type.
-    out.write("EZC3", 4);
+    // EZC3: each function carries its call-site name table.
+    // EZC4: function declaration attributes are persisted with bytecode.
+    out.write("EZC4", 4);
     
     // Global slot names
     uint32_t slotCount = globalSlotNames.size();
@@ -347,14 +346,14 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::deserialize(std::istream& 
     // Naming the version the file actually carries turns "invalid format" into
     // an instruction: an old bundle needs recompiling, anything else is not a
     // .ezc at all.
-    if (tag == "EZC1" || tag == "EZC2") {
+    if (tag == "EZC1" || tag == "EZC2" || tag == "EZC3") {
         throw std::runtime_error(
             "This .ezc was produced by an older interpreter (format " + tag +
-            "; this one reads EZC3) and cannot be run by it. "
+            "; this one reads EZC4) and cannot be run by it. "
             "Recompile it from the .ez source.");
     }
-    if (tag != "EZC3") {
-        throw std::runtime_error("Invalid EZC file format: expected an EZC3 header");
+    if (tag != "EZC4") {
+        throw std::runtime_error("Invalid EZC file format: expected an EZC4 header");
     }
     
     uint32_t slotCount = readCount(in, "global slot count");
@@ -535,6 +534,20 @@ void BytecodeSerializer::writeFunction(const std::shared_ptr<BytecodeFunction>& 
         writeString(cs.name, out);
     }
 
+    const auto& attributes = func->attributes;
+    std::uint8_t attributeFlags = 0;
+    if (attributes) {
+        if (attributes->deprecated) attributeFlags |= EZ_WARNING_DEPRECATED;
+        if (attributes->unsafe) attributeFlags |= EZ_WARNING_UNSAFE;
+        if (attributes->unstable) attributeFlags |= EZ_WARNING_UNSTABLE;
+        if (!attributes->platform.empty()) attributeFlags |= EZ_WARNING_PLATFORM;
+    }
+    out.write(reinterpret_cast<const char*>(&attributeFlags), sizeof(attributeFlags));
+    writeString(attributes ? attributes->deprecatedMessage : "", out);
+    writeString(attributes ? attributes->unsafeReason : "", out);
+    writeString(attributes ? attributes->unstableReason : "", out);
+    writeString(attributes ? attributes->platform : "", out);
+
     writeChunk(func->chunk, out);
     
     uint32_t nestCount = func->nestedFunctions.size();
@@ -591,6 +604,30 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::readFunction(std::istream&
         cs.offset = readPod<uint32_t>(in, "call-site offset");
         cs.name   = readString(in);
         func->callSites.push_back(std::move(cs));
+    }
+
+    std::uint8_t attributeFlags = readPod<std::uint8_t>(in, "declaration attribute flags");
+    constexpr std::uint8_t knownAttributeFlags = EZ_WARNING_DEPRECATED | EZ_WARNING_UNSAFE |
+                                            EZ_WARNING_UNSTABLE | EZ_WARNING_PLATFORM;
+    if ((attributeFlags & ~knownAttributeFlags) != 0) {
+        throw std::runtime_error("Corrupt bytecode: unknown declaration attribute flag");
+    }
+    std::string deprecatedMessage = readString(in);
+    std::string unsafeReason = readString(in);
+    std::string unstableReason = readString(in);
+    std::string platform = readString(in);
+    if (attributeFlags != 0) {
+        func->attributes = std::make_shared<DeclarationMetadata>();
+        func->attributes->deprecated = (attributeFlags & EZ_WARNING_DEPRECATED) != 0;
+        func->attributes->deprecatedMessage = std::move(deprecatedMessage);
+        func->attributes->unsafe = (attributeFlags & EZ_WARNING_UNSAFE) != 0;
+        func->attributes->unsafeReason = std::move(unsafeReason);
+        func->attributes->unstable = (attributeFlags & EZ_WARNING_UNSTABLE) != 0;
+        func->attributes->unstableReason = std::move(unstableReason);
+        func->attributes->platform = std::move(platform);
+        if ((attributeFlags & EZ_WARNING_PLATFORM) != 0 && func->attributes->platform.empty()) {
+            throw std::runtime_error("Corrupt bytecode: platform attribute has no platform name");
+        }
     }
 
     readChunk(func->chunk, in);

@@ -29,6 +29,21 @@ elseif(MODE STREQUAL "doc_file_class")
     set(args doc File)
     set(expected_output "Method: readLine")
     set(expected_extra "Static: File.exists")
+elseif(MODE STREQUAL "doc_ffi_namespace")
+    set(args doc FFI.Memory.alloc)
+    set(expected_output "FFI.Memory.alloc")
+    set(expected_extra "Deprecated alias: Prefer FFI.Memory.alloc")
+elseif(MODE STREQUAL "doc_buffer_namespace")
+    set(args doc Buffer)
+    set(expected_output "Static methods")
+    set(expected_extra "Buffer.fromPointer")
+elseif(MODE STREQUAL "ffi_migration")
+    set(args "${SOURCE_DIR}/Test/HandwrittenTests/core_27_ffi_namespaces_attributes.ez")
+    set(expected_output "PASS: namespaced APIs, attributes, and compatibility aliases")
+elseif(MODE STREQUAL "ffi_permissions")
+    set(args --no-typecheck permissions "${SOURCE_DIR}/Test/HandwrittenTests/core_27_ffi_namespaces_attributes.ez")
+    set(expected_output "FFI")
+    set(expected_extra "FFI.Memory.alloc")
 elseif(MODE STREQUAL "help_builtin")
     set(args help os_alloc)
     set(expected_output "Signature.*os_alloc.*integer")
@@ -95,6 +110,8 @@ endif()
 
 if(MODE STREQUAL "doc" OR MODE STREQUAL "doc_alias" OR
    MODE STREQUAL "doc_class" OR MODE STREQUAL "doc_file_class" OR
+   MODE STREQUAL "doc_ffi_namespace" OR MODE STREQUAL "doc_buffer_namespace" OR
+   MODE STREQUAL "ffi_migration" OR MODE STREQUAL "ffi_permissions" OR
    MODE STREQUAL "help_builtin" OR
    MODE STREQUAL "doc_list" OR MODE STREQUAL "unknown_doc" OR
    MODE STREQUAL "user_doc" OR MODE STREQUAL "missing_user_doc" OR
@@ -126,9 +143,23 @@ if(DEFINED expected_extra AND NOT output MATCHES "${expected_extra}")
     message(FATAL_ERROR "Expected additional output matching '${expected_extra}'\n${output}")
 endif()
 if(MODE STREQUAL "doc" OR MODE STREQUAL "doc_alias" OR
-   MODE STREQUAL "doc_class" OR MODE STREQUAL "doc_file_class")
+   MODE STREQUAL "doc_class" OR MODE STREQUAL "doc_file_class" OR
+   MODE STREQUAL "doc_ffi_namespace" OR MODE STREQUAL "doc_buffer_namespace")
     if(output MATCHES "###|\\*\\*|```|\\|---\\|")
         message(FATAL_ERROR "Builtin documentation contains raw Markdown syntax\n${output}")
+    endif()
+endif()
+
+if(MODE STREQUAL "ffi_migration")
+    string(REGEX MATCHALL "Warning: task 'legacyTask' is deprecated: Use modernTask instead" user_deprecation_warnings "${output}")
+    list(LENGTH user_deprecation_warnings user_deprecation_count)
+    if(NOT user_deprecation_count EQUAL 1)
+        message(FATAL_ERROR "Expected one @deprecated warning, got ${user_deprecation_count}\n${output}")
+    endif()
+    string(REGEX MATCHALL "Warning: 'os_ffi_resource_stats' is deprecated" alias_warnings "${output}")
+    list(LENGTH alias_warnings alias_warning_count)
+    if(NOT alias_warning_count EQUAL 1)
+        message(FATAL_ERROR "Expected one legacy alias warning, got ${alias_warning_count}\n${output}")
     endif()
 endif()
 

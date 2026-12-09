@@ -8,9 +8,9 @@ export task cpuCores() {
     fn = __SysFFI["GetSystemInfo"]
     when fn == nil or fn == 0 { give 1 }
     buf = buffer(48)
-    addr = os_buffer_addr(buf)
-    os_call(fn, "void", addr)
-    cores = os_read_int32(addr, 32)
+    addr = Buffer.address(buf)
+    FFI.Call.call(fn, "void", addr)
+    cores = FFI.Memory.readInt32(addr, 32)
     when cores <= 0 { cores = 1 }
     give cores
 }
@@ -20,20 +20,20 @@ export task cpuPercent(sampleMs = 100) {
     when fn == nil or fn == 0 { give 0.0 }
 
     b1 = buffer(24)
-    addr1 = os_buffer_addr(b1)
-    os_call(fn, "int", addr1, addr1 + 8, addr1 + 16)
-    idle1 = os_read_int64(addr1, 0)
-    kern1 = os_read_int64(addr1, 8)
-    user1 = os_read_int64(addr1, 16)
+    addr1 = Buffer.address(b1)
+    FFI.Call.call(fn, "int", addr1, addr1 + 8, addr1 + 16)
+    idle1 = FFI.Memory.readInt64(addr1, 0)
+    kern1 = FFI.Memory.readInt64(addr1, 8)
+    user1 = FFI.Memory.readInt64(addr1, 16)
 
     stop(sampleMs)
 
     b2 = buffer(24)
-    addr2 = os_buffer_addr(b2)
-    os_call(fn, "int", addr2, addr2 + 8, addr2 + 16)
-    idle2 = os_read_int64(addr2, 0)
-    kern2 = os_read_int64(addr2, 8)
-    user2 = os_read_int64(addr2, 16)
+    addr2 = Buffer.address(b2)
+    FFI.Call.call(fn, "int", addr2, addr2 + 8, addr2 + 16)
+    idle2 = FFI.Memory.readInt64(addr2, 0)
+    kern2 = FFI.Memory.readInt64(addr2, 8)
+    user2 = FFI.Memory.readInt64(addr2, 16)
 
     idleDiff = idle2 - idle1
     kernDiff = kern2 - kern1

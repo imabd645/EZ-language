@@ -25,6 +25,46 @@
 // searching: the fix is usually two characters away.
 namespace {
 
+std::string runtimePlatformName() {
+#ifdef _WIN32
+    return "windows";
+#elif defined(__APPLE__)
+    return "macos";
+#elif defined(__linux__)
+    return "linux";
+#else
+    return "posix";
+#endif
+}
+
+void emitDeclarationWarnings(const BytecodeFunctionPtr& function) {
+    const auto& attributes = function->attributes;
+    if (!attributes) return;
+
+    if (attributes->deprecated &&
+        attributes->markWarningEmitted(EZ_WARNING_DEPRECATED)) {
+        std::cerr << "Warning: task '" << function->name << "' is deprecated: "
+                  << attributes->deprecatedMessage << '\n';
+    }
+    if (attributes->unsafe && attributes->markWarningEmitted(EZ_WARNING_UNSAFE)) {
+        std::cerr << "Warning: task '" << function->name << "' is marked @unsafe";
+        if (!attributes->unsafeReason.empty()) std::cerr << ": " << attributes->unsafeReason;
+        std::cerr << '\n';
+    }
+    if (attributes->unstable && attributes->markWarningEmitted(EZ_WARNING_UNSTABLE)) {
+        std::cerr << "Warning: task '" << function->name << "' is marked @unstable";
+        if (!attributes->unstableReason.empty()) std::cerr << ": " << attributes->unstableReason;
+        std::cerr << '\n';
+    }
+    if (!attributes->platform.empty() &&
+        attributes->platform != runtimePlatformName() &&
+        attributes->markWarningEmitted(EZ_WARNING_PLATFORM)) {
+        std::cerr << "Warning: task '" << function->name << "' requires platform '"
+                  << attributes->platform << "'; current platform is '"
+                  << runtimePlatformName() << "'\n";
+    }
+}
+
 // Edit distance, abandoned as soon as it exceeds `limit`.
 size_t ezNameDistance(const std::string& a, const std::string& b, size_t limit) {
     if (a == b) return 0;
@@ -3494,6 +3534,8 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
             runtimeError("Function compilation failed");
             return false;
         }
+
+        emitDeclarationWarnings(bcFunc);
 
         // --- Arity and Variadic handling ---
         if (bcFunc->isVariadic) {

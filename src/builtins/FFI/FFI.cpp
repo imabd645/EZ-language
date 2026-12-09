@@ -40,4 +40,6 @@ void registerFFIBuiltins(RuntimeContext& interp) {
             stats.asDictionary().set("active_callbacks", asInteger(activeCallCount));
             return stats;
         }));
+
+    registerFFINamespaces(interp);
 }

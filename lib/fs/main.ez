@@ -3,18 +3,18 @@
 # Entirely decoupled from C++ std::filesystem, relying natively on Kernel32 FFI
 # ============================================================================
 
-__k32 = os_load_lib("Kernel32.dll")
+__k32 = FFI.Library.load("Kernel32.dll")
 
 export model FSFFI {
-    static getFileAttr = os_get_func(__k32, "GetFileAttributesA")
-    static createDir = os_get_func(__k32, "CreateDirectoryA")
-    static removeDir = os_get_func(__k32, "RemoveDirectoryA")
-    static copyFile = os_get_func(__k32, "CopyFileA")
-    static moveFile = os_get_func(__k32, "MoveFileA")
-    static deleteFile = os_get_func(__k32, "DeleteFileA")
-    static findFirstFile = os_get_func(__k32, "FindFirstFileA")
-    static findNextFile = os_get_func(__k32, "FindNextFileA")
-    static findClose = os_get_func(__k32, "FindClose")
+    static getFileAttr = FFI.Library.getFunction(__k32, "GetFileAttributesA")
+    static createDir = FFI.Library.getFunction(__k32, "CreateDirectoryA")
+    static removeDir = FFI.Library.getFunction(__k32, "RemoveDirectoryA")
+    static copyFile = FFI.Library.getFunction(__k32, "CopyFileA")
+    static moveFile = FFI.Library.getFunction(__k32, "MoveFileA")
+    static deleteFile = FFI.Library.getFunction(__k32, "DeleteFileA")
+    static findFirstFile = FFI.Library.getFunction(__k32, "FindFirstFileA")
+    static findNextFile = FFI.Library.getFunction(__k32, "FindNextFileA")
+    static findClose = FFI.Library.getFunction(__k32, "FindClose")
 }
 
 # GetFileAttributesA reports a missing path as INVALID_FILE_ATTRIBUTES, which is
@@ -27,7 +27,7 @@ export model FSFFI {
 _FS_INVALID_ATTR = 4294967295
 
 task _attrOf(path) {
-    raw = os_call(FSFFI.getFileAttr, "int", path)
+    raw = FFI.Call.call(FSFFI.getFileAttr, "int", path)
     when raw == _FS_INVALID_ATTR { give -1 }
     give raw
 }
@@ -36,7 +36,7 @@ task _attrOf(path) {
 # Returns `true` if successful, `false` otherwise.
 # Example: `fs.mkdir("C:\\temp\\new_folder")`
 export task mkdir(path) { 
-    give os_call(FSFFI.createDir, "int", path, 0) != 0 
+    give FFI.Call.call(FSFFI.createDir, "int", path, 0) != 0
 }
 
 # Checks if a file or directory exists at the given path.
@@ -59,11 +59,11 @@ export task isDir(path) {
 # The special `.` and `..` directories are automatically excluded.
 export task listDir(path) {
     query = path + "\\*"
-    buf = os_alloc(320) # Extrapolated WIN32_FIND_DATAA structure heap byte offset
-    hFind = os_call(FSFFI.findFirstFile, "ptr", query, buf)
+    buf = FFI.Memory.alloc(320) # Extrapolated WIN32_FIND_DATAA structure heap byte offset
+    hFind = FFI.Call.call(FSFFI.findFirstFile, "ptr", query, buf)
     
     when hFind == -1 { 
-        os_free(buf)
+        FFI.Memory.free(buf)
         give [] 
     }
     
@@ -71,17 +71,17 @@ export task listDir(path) {
     nameOffset = 44 # WIN32_FIND_DATAA.cFileName starts at relative offset 44
     
     while true {
-        name = os_read_string_ptr(buf + nameOffset)
+        name = FFI.Memory.readString(buf + nameOffset)
         when name != "." and name != ".." {
             push(arr, name)
         }
         
-        res = os_call(FSFFI.findNextFile, "int", hFind, buf)
+        res = FFI.Call.call(FSFFI.findNextFile, "int", hFind, buf)
         when res == 0 { escape }
     }
     
-    os_call(FSFFI.findClose, "int", hFind)
-    os_free(buf)
+    FFI.Call.call(FSFFI.findClose, "int", hFind)
+    FFI.Memory.free(buf)
     give arr
 }
 
@@ -90,14 +90,14 @@ export task listDir(path) {
 # Returns `true` on success, `false` on failure.
 export task copy(src, dest) {
     # copyFile arguments: source, dest, failIfExists (0 = overwrite)
-    give os_call(FSFFI.copyFile, "int", src, dest, 0) != 0
+    give FFI.Call.call(FSFFI.copyFile, "int", src, dest, 0) != 0
 }
 
 # Moves a file or directory from `src` to `dest`.
 # Can also be used to rename files.
 # Returns `true` on success, `false` on failure.
 export task move(src, dest) {
-    give os_call(FSFFI.moveFile, "int", src, dest) != 0
+    give FFI.Call.call(FSFFI.moveFile, "int", src, dest) != 0
 }
 
 # Deletes a file or an empty directory at the given path.
@@ -123,9 +123,9 @@ export task remove(path, index = nil) {
     attr = _attrOf(path)
     when attr != -1 {
         when (attr & 16) != 0 {
-            give os_call(FSFFI.removeDir, "int", path) != 0
+            give FFI.Call.call(FSFFI.removeDir, "int", path) != 0
         } other {
-            give os_call(FSFFI.deleteFile, "int", path) != 0
+            give FFI.Call.call(FSFFI.deleteFile, "int", path) != 0
         }
     }
     give false
@@ -134,45 +134,45 @@ export task remove(path, index = nil) {
 # Gets the size of the file in bytes.
 # Returns the file size as an integer, or `-1` if the file doesn't exist.
 export task size(path) {
-    buf = os_alloc(320)
-    hFind = os_call(FSFFI.findFirstFile, "ptr", path, buf)
+    buf = FFI.Memory.alloc(320)
+    hFind = FFI.Call.call(FSFFI.findFirstFile, "ptr", path, buf)
     when hFind != -1 {
-        os_call(FSFFI.findClose, "int", hFind)
+        FFI.Call.call(FSFFI.findClose, "int", hFind)
         
         # Extract 32-bit File Size chunks securely from heap
-        lowObj = os_read_uint64(buf, 32)
-        # FFI primitive os_read_uint64 doesn't support 32-bit mask implicitly, so isolate it manually utilizing bitwise math logic natively.
+        lowObj = FFI.Memory.readUInt64(buf, 32)
+        # FFI primitive FFI.Memory.readUInt64 doesn't support 32-bit mask implicitly, so isolate it manually utilizing bitwise math logic natively.
         low = lowObj & 4294967295
         
-        highObj = os_read_uint64(buf, 28)
+        highObj = FFI.Memory.readUInt64(buf, 28)
         high = highObj & 4294967295
         
         sizeVal = (high * 4294967296) + low
-        os_free(buf)
+        FFI.Memory.free(buf)
         give sizeVal
     }
-    os_free(buf)
+    FFI.Memory.free(buf)
     give -1
 }
 
 # Gets the last modified time of the file.
 # Returns the time in milliseconds since the Unix epoch (1970).
 export task modifiedTime(path) {
-    buf = os_alloc(320)
-    hFind = os_call(FSFFI.findFirstFile, "ptr", path, buf)
+    buf = FFI.Memory.alloc(320)
+    hFind = FFI.Call.call(FSFFI.findFirstFile, "ptr", path, buf)
     when hFind != -1 {
-        os_call(FSFFI.findClose, "int", hFind)
+        FFI.Call.call(FSFFI.findClose, "int", hFind)
         
         # ftLastWriteTime exists identically formatted at exact offset 20.
         # Convert 100-nanosecond Windows epoch (1601) integer mapping locally to standardized Unix (1970).
-        windowsTicks = os_read_uint64(buf, 20)
+        windowsTicks = FFI.Memory.readUInt64(buf, 20)
         unixTicks = windowsTicks - 116444736000000000
         epochMs = unixTicks / 10000
         
-        os_free(buf)
+        FFI.Memory.free(buf)
         give epochMs
     }
-    os_free(buf)
+    FFI.Memory.free(buf)
     give -1
 }
 

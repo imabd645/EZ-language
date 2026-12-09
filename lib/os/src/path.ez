@@ -190,16 +190,16 @@ export model OSPath {
 
     task _getCwd() {
         when OSFFI.isWindows and OSFFI.getCwd != nil {
-            buf = os_alloc(1024)
-            os_call(OSFFI.getCwd, "int", 1024, buf)
-            res = os_read_string_ptr(buf)
-            os_free(buf)
+            buf = FFI.Memory.alloc(1024)
+            FFI.Call.call(OSFFI.getCwd, "int", 1024, buf)
+            res = FFI.Memory.readString(buf)
+            FFI.Memory.free(buf)
             give res
         } other when OSFFI.posixGetCwd != nil {
-            buf = os_alloc(1024)
-            os_call(OSFFI.posixGetCwd, "ptr", buf, 1024)
-            res = os_read_string_ptr(buf)
-            os_free(buf)
+            buf = FFI.Memory.alloc(1024)
+            FFI.Call.call(OSFFI.posixGetCwd, "ptr", buf, 1024)
+            res = FFI.Memory.readString(buf)
+            FFI.Memory.free(buf)
             give res
         }
         give "."

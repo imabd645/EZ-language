@@ -625,6 +625,7 @@ void BytecodeCompiler::emitClosure(const TaskStmt& stmt, bool isMethod) {
     size_t nestedIdx = current->function->nestedFunctions.size();
     BytecodeFunctionPtr func = compileFunction(stmt, stmt.name);
     func->isMethod = isMethod;
+    func->attributes = stmt.attributes;
     current->function->nestedFunctions.push_back(func);
 
     // Emit CLOSURE <nestedIdx> (16-bit) + upvalue descriptors
@@ -1718,6 +1719,7 @@ void BytecodeCompiler::compileModel(const ModelStmt& stmt) {
             defaults.insert(defaults.end(), member.defaultValues.begin(), member.defaultValues.end());
             TaskStmt methodTask(member.name, params, std::vector<TypeASTPtr>(params.size(), arena.allocate<TypeAST>("Any")), defaults, nullptr, member.body, member.isVariadic, member.isAsync);
             methodTask.isCached = member.isCached;
+            methodTask.attributes = member.attributes;
             // Was missing entirely: methodTask's requires/ensures stayed
             // default-empty even when the parser now captures them on
             // member.*Clauses (see ModelMember), so a method with a

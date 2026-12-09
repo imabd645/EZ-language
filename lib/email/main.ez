@@ -20,7 +20,7 @@
 //
 // This file is the public surface only. The work lives in src/:
 //
-//   src/ffi.ez      the only file that touches os_load_lib / os_call
+//   src/ffi.ez      the only file that touches FFI.Library.load / FFI.Call.call
 //   src/errors.ez   structured exception models (EmailError, SmtpAuthError, etc.)
 //   src/message.ez  fluent Message builder (to/cc/bcc/attach/html/text/priority)
 //   src/mime.ez     RFC 2822 MIME payload builder with base64 attachments

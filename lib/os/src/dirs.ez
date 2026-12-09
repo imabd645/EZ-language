@@ -31,14 +31,14 @@ export model OSDirs {
 
     task temp() {
         when OSFFI.isWindows and OSFFI.getTempPath != nil {
-            buf = os_alloc(260)
-            n = os_call(OSFFI.getTempPath, "int", 260, buf)
+            buf = FFI.Memory.alloc(260)
+            n = FFI.Call.call(OSFFI.getTempPath, "int", 260, buf)
             when n > 0 and n <= 260 {
-                output = os_read_string_ptr(buf)
-                os_free(buf)
+                output = FFI.Memory.readString(buf)
+                FFI.Memory.free(buf)
                 give output
             }
-            os_free(buf)
+            FFI.Memory.free(buf)
             give self.fromEnv(["TEMP", "TMP"], "C:\\Windows\\Temp")
         } other {
             give self.fromEnv(["TMPDIR", "TMP", "TEMP"], "/tmp")

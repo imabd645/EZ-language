@@ -26,10 +26,10 @@ constructor and no methods.
 
 > **Not currently ABI-compatible.** Earlier versions of this page described structs as
 > mapping "directly to raw memory", backed by a contiguous `Buffer`, and safe to pass
-> straight to `os_call`. No such implementation exists — there is no buffer backing, no
+> straight to `FFI.Call.call`. No such implementation exists — there is no buffer backing, no
 > layout computation and no FFI marshalling anywhere in the runtime. A struct instance is
 > an ordinary object (`typeOf` reports `instance`). To call a C function that takes a
-> struct, build the bytes yourself with `buffer()` and the `os_read_*`/`os_write_*`
+> struct, build the bytes yourself with `buffer()` and the `FFI.Memory.read*`/`FFI.Memory.write*`
 > helpers. The field type names below are recorded and type-checked, but they do not yet
 > determine a memory layout.
 
@@ -88,6 +88,6 @@ d = new Config("custom", 9) // name "custom",  retries 9, ratio 0.0
 
 ## 3. Edge Cases & Pitfalls
 - **Structs are objects, not memory**: a struct instance behaves like a model instance.
-  It cannot be handed to `os_call` as a C struct — see the note above.
+  It cannot be handed to `FFI.Call.call` as a C struct — see the note above.
 - **Struct vs Model Mixups**: You cannot define tasks/methods inside a `struct`. Structs are strictly for Plain Old Data (POD) objects.
 - **Interface Implementation Overloading**: EZ does not support method overloading. You must match the interface method name exactly, but argument counts are currently loosely validated at runtime.

@@ -1,52 +1,52 @@
 out "--- Testing Opaque FFI Pointer Handles ---"
 
-address = os_alloc(16)
+address = FFI.Memory.alloc(16)
 when address == 0 {
     out "FAIL: Allocation failed"
 } other {
-    ptr = os_pointer(address)
+    ptr = FFI.Memory.pointer(address)
     when typeOf(ptr) == "pointer" and str(ptr) == "<ffi-pointer>" {
         out "PASS: Pointer has an opaque runtime type"
     } other {
         out "FAIL: Pointer type or display is incorrect"
     }
 
-    when os_pointer_address(ptr) == address and ptr == os_pointer(address) {
+    when FFI.Memory.pointerAddress(ptr) == address and ptr == FFI.Memory.pointer(address) {
         out "PASS: Address conversion and pointer equality are stable"
     } other {
         out "FAIL: Pointer address conversion or equality failed"
     }
 
-    next = os_pointer_add(ptr, 8)
-    os_write_int64(next, 0, 123456)
-    when os_read_int64(os_pointer_add(ptr, 8), 0) == 123456 {
+    next = FFI.Memory.pointerAdd(ptr, 8)
+    FFI.Memory.writeInt64(next, 0, 123456)
+    when FFI.Memory.readInt64(FFI.Memory.pointerAdd(ptr, 8), 0) == 123456 {
         out "PASS: Pointer arithmetic works with memory access"
     } other {
         out "FAIL: Pointer arithmetic or memory access failed"
     }
 
-    buffer = os_buffer_from_ptr(ptr, 8)
+    buffer = Buffer.fromPointer(ptr, 8)
     when buf_size(buffer) == 8 {
         out "PASS: Buffer conversion accepts opaque pointers"
     } other {
         out "FAIL: Buffer conversion rejected opaque pointer"
     }
 
-    packed = os_struct_pack(["ptr"], [ptr])
-    unpacked = os_struct_unpack(["ptr"], packed)
+    packed = FFI.Struct.pack(["ptr"], [ptr])
+    unpacked = FFI.Struct.unpack(["ptr"], packed)
     when unpacked[0] == address {
         out "PASS: Struct packing accepts opaque pointer values"
     } other {
         out "FAIL: Struct packing lost the pointer address"
     }
 
-    os_free(ptr)
+    FFI.Memory.free(ptr)
     out "PASS: os_free accepts opaque pointers"
 }
 
 badPointerCaught = false
 try {
-    os_pointer("not an address")
+    FFI.Memory.pointer("not an address")
 } catch (e) {
     badPointerCaught = true
 }
@@ -58,7 +58,7 @@ when badPointerCaught {
 
 fractionalPointerCaught = false
 try {
-    os_pointer(1.5)
+    FFI.Memory.pointer(1.5)
 } catch (e) {
     fractionalPointerCaught = true
 }
@@ -70,7 +70,7 @@ when fractionalPointerCaught {
 
 underflowCaught = false
 try {
-    os_pointer_add(os_pointer(0), -1)
+    FFI.Memory.pointerAdd(FFI.Memory.pointer(0), -1)
 } catch (e) {
     underflowCaught = true
 }
@@ -82,7 +82,7 @@ when underflowCaught {
 
 overflowCaught = false
 try {
-    os_pointer_add(os_pointer(-1), 1)
+    FFI.Memory.pointerAdd(FFI.Memory.pointer(-1), 1)
 } catch (e) {
     overflowCaught = true
 }

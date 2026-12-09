@@ -67,7 +67,7 @@ export model SmtpClient {
 
         try {
             // ── Init curl ────────────────────────────────────────────────────
-            curlHandle = os_call(__CurlFFI["init"], "ptr")
+            curlHandle = FFI.Call.call(__CurlFFI["init"], "ptr")
             when curlHandle == 0 {
                 throw EmailError("curl_easy_init() returned null. Is libcurl installed?")
             }
@@ -79,59 +79,59 @@ export model SmtpClient {
             } other {
                 urlStr = "smtp://" + self.server + ":" + str(self.port)
             }
-            os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_URL, urlStr)
+            FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_URL, urlStr)
 
             // ── Auth ─────────────────────────────────────────────────────────
-            os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_USERNAME, self.username)
-            os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_PASSWORD, self.password)
+            FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_USERNAME, self.username)
+            FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_PASSWORD, self.password)
 
             // ── Envelope From ────────────────────────────────────────────────
-            os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_MAIL_FROM, "<" + msg._from + ">")
+            FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_MAIL_FROM, "<" + msg._from + ">")
 
             // ── Envelope RCPT (To + CC + BCC) ────────────────────────────────
             allRcpt = msg.allRecipients()
             rcptSlist = 0
             get addr in allRcpt {
-                rcptSlist = os_call(__CurlFFI["slist_append"], "ptr", rcptSlist, addr)
+                rcptSlist = FFI.Call.call(__CurlFFI["slist_append"], "ptr", rcptSlist, addr)
             }
-            os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_MAIL_RCPT, rcptSlist)
+            FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_MAIL_RCPT, rcptSlist)
 
             // ── TLS / SSL ────────────────────────────────────────────────────
             when self.useSsl {
-                os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_USE_SSL, 3)   // CURLUSESSL_ALL
+                FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_USE_SSL, 3)   // CURLUSESSL_ALL
             }
-            os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSLVERSION, self.minTls)
+            FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSLVERSION, self.minTls)
 
             when self.verifyCert {
-                os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSL_VERIFYPEER, 1)
-                os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSL_VERIFYHOST, 2)
+                FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSL_VERIFYPEER, 1)
+                FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSL_VERIFYHOST, 2)
                 when self.useNativeCa {
-                    os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA)
+                    FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA)
                 }
                 when len(self.caBundlePath) > 0 {
-                    os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_CAINFO, self.caBundlePath)
+                    FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_CAINFO, self.caBundlePath)
                 }
             } other {
                 // Insecure mode — never use in production
-                os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSL_VERIFYPEER, 0)
-                os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSL_VERIFYHOST, 0)
+                FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSL_VERIFYPEER, 0)
+                FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_SSL_VERIFYHOST, 0)
             }
 
             // ── Verbose debug ────────────────────────────────────────────────
             when self.verbose {
-                os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_VERBOSE, 1)
+                FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_VERBOSE, 1)
             }
 
             // ── Payload file ─────────────────────────────────────────────────
-            os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_UPLOAD, 1)
-            fileHandle = os_call(__MsvcrtFFI["fopen"], "ptr", tempPath, "rb")
+            FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_UPLOAD, 1)
+            fileHandle = FFI.Call.call(__MsvcrtFFI["fopen"], "ptr", tempPath, "rb")
             when fileHandle == 0 {
                 throw EmailError("Failed to open temp payload file: " + tempPath)
             }
-            os_call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_READDATA, fileHandle)
+            FFI.Call.call(__CurlFFI["setopt"], "int", curlHandle, CURLOPT_READDATA, fileHandle)
 
             // ── Perform ──────────────────────────────────────────────────────
-            res = os_call(__CurlFFI["perform"], "int", curlHandle)
+            res = FFI.Call.call(__CurlFFI["perform"], "int", curlHandle)
             when res != CURLE_OK {
                 // Map to structured error; this will throw
                 mapCurlError(res, self.server, self.port, self.username)
@@ -143,16 +143,16 @@ export model SmtpClient {
 
         // ── Always cleanup ────────────────────────────────────────────────────
         when fileHandle != 0 {
-            os_call(__MsvcrtFFI["fclose"], "int", fileHandle)
+            FFI.Call.call(__MsvcrtFFI["fclose"], "int", fileHandle)
         }
         when rcptSlist != 0 {
-            os_call(__CurlFFI["slist_free"], "ptr", rcptSlist)
+            FFI.Call.call(__CurlFFI["slist_free"], "ptr", rcptSlist)
         }
         when curlHandle != 0 {
-            os_call(__CurlFFI["cleanup"], "ptr", curlHandle)
+            FFI.Call.call(__CurlFFI["cleanup"], "ptr", curlHandle)
         }
         // Always delete the temp file — success or failure
-        os_call(__MsvcrtFFI["remove"], "int", tempPath)
+        FFI.Call.call(__MsvcrtFFI["remove"], "int", tempPath)
 
         // Re-throw if an error occurred
         when typeOf(sendErr) != "nil" { throw sendErr }

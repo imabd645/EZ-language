@@ -13,7 +13,7 @@ export model OSShell {
     task open(target) {
         t = str(target)
         when OSFFI.isWindows and OSFFI.shellExec != nil {
-            rc = os_call(OSFFI.shellExec, "int", 0, "open", t, 0, 0, SW_SHOWNORMAL)
+            rc = FFI.Call.call(OSFFI.shellExec, "int", 0, "open", t, 0, 0, SW_SHOWNORMAL)
             give rc > 32
         } other when OSFFI.isMacOS {
             res = self._proc.run("open \"" + t + "\"", { "check": false })
@@ -27,7 +27,7 @@ export model OSShell {
     task explore(path) {
         p = str(path)
         when OSFFI.isWindows and OSFFI.shellExec != nil {
-            rc = os_call(OSFFI.shellExec, "int", 0, "explore", p, 0, 0, SW_SHOWNORMAL)
+            rc = FFI.Call.call(OSFFI.shellExec, "int", 0, "explore", p, 0, 0, SW_SHOWNORMAL)
             give rc > 32
         } other when OSFFI.isMacOS {
             res = self._proc.run("open \"" + p + "\"", { "check": false })
@@ -44,7 +44,7 @@ export model OSShell {
         when OSFFI.isWindows {
             when OSFFI.shellExec != nil {
                 cmd = "explorer /select,\"" + p + "\""
-                give os_call(OSFFI.shellExec, "int", 0, "open", cmd, 0, 0, SW_SHOWNORMAL) > 32
+                give FFI.Call.call(OSFFI.shellExec, "int", 0, "open", cmd, 0, 0, SW_SHOWNORMAL) > 32
             }
         } other when OSFFI.isMacOS {
             res = self._proc.run("open -R \"" + p + "\"", { "check": false })

@@ -6,50 +6,103 @@ EZ provides a raw, highly capable Foreign Function Interface (FFI). It allows yo
 > `--safe` unless `--allow-ffi` is explicitly granted. Crash guards are not a
 > sandbox and do not make untrusted native libraries safe.
 
+## Preferred namespaced API
+
+New code should use the `FFI` namespaces rather than top-level `os_*` names.
+The old names remain as compatibility aliases and print one deprecation warning
+per called alias per process. They are planned for removal in a future release.
+
+| Namespace | Members |
+|---|---|
+| `FFI.Memory` | `pointer`, `pointerAddress`, `pointerAdd`, `alloc`, `free`, `readUInt64`, `readInt64`, `writeUInt64`, `writeInt64`, `readUInt32`, `readInt32`, `writeUInt32`, `writeInt32`, `readUInt16`, `readInt16`, `writeUInt16`, `writeInt16`, `readFloat32`, `writeFloat32`, `readFloat64`, `writeFloat64`, `readFloat`, `writeFloat`, `readDouble`, `writeDouble`, `readByte`, `writeByte`, `readString`, `readStringN`, `writeString` |
+| `FFI.Library` | `load`, `free`, `getFunction` |
+| `FFI.Call` | `call`, `callTyped`, `callTypedArray` |
+| `FFI.Struct` | `alloc`, `pack`, `unpack` |
+| `FFI.Callback` | `proxyWndProc`, `create`, `free`, `isCallback` |
+| `FFI.Diagnostics` | `resourceStats` |
+| `Buffer` | `fromPointer`, `address` |
+
+```ez
+library = FFI.Library.load("user32.dll")
+symbol = FFI.Library.getFunction(library, "MessageBoxA")
+result = FFI.Call.callTyped(symbol, "i32", ["ptr", "string", "string", "u32"],
+                            0, "Hello", "Title", 0)
+FFI.Library.free(library)
+```
+
+The namespaced functions preserve the existing signatures and behavior. In
+particular, `FFI.Memory.alloc` and `FFI.Library.load` still return numeric
+addresses for compatibility; use `FFI.Memory.pointer(...)` for an opaque handle.
+
+## Declaration attributes
+
+EZ declarations can opt into call-time metadata using the existing decorator
+syntax:
+
+```ez
+@deprecated("Use replacementTask instead")
+task oldTask() { give replacementTask() }
+
+@unsafe("reads raw process memory")
+task readNativeMemory() { ... }
+
+@unstable("signature may change")
+task experimentalApi() { ... }
+
+@platform("windows")
+task windowsOnlyApi() { ... }
+```
+
+`@deprecated`, `@unsafe`, and `@unstable` emit a warning once when the
+decorated declaration is first called. `@platform(name)` warns on calls made
+from a different platform but does not block execution. Supported platform
+names match `os()` (`windows`, `macos`, `linux`, or `posix`). These annotations
+are warnings, not security boundaries.
+
 ---
 
 ## 1. Loading Libraries & Finding Functions
 
-Use `os_load_lib` to dynamically load a shared library into the VM process, and `os_get_func` to locate a function pointer.
+Use `FFI.Library.load` to dynamically load a shared library into the VM process, and `FFI.Library.getFunction` to locate a function pointer.
 
 ```ez
 // 1. Load the library (Windows example)
-user32 = os_load_lib("user32.dll")
+user32 = FFI.Library.load("user32.dll")
 
 // Use opaque handles instead of passing raw numeric addresses
-user32Ptr = os_pointer(user32)
-msgBox = os_pointer(os_get_func(user32Ptr, "MessageBoxA"))
+user32Ptr = FFI.Memory.pointer(user32)
+msgBox = FFI.Memory.pointer(FFI.Library.getFunction(user32Ptr, "MessageBoxA"))
 
 // 3. Free the library when done
-os_free_lib(user32Ptr)
+FFI.Library.free(user32Ptr)
 ```
 
-`os_load_lib`, `os_get_func`, and `os_alloc` keep returning numeric addresses
-for compatibility. `os_pointer(address)` wraps one as an opaque pointer handle;
+`FFI.Library.load`, `FFI.Library.getFunction`, and `FFI.Memory.alloc` keep returning numeric addresses
+for compatibility. `FFI.Memory.pointer(address)` wraps one as an opaque pointer handle;
 FFI functions that accept pointer arguments accept either form.
-`os_pointer_address(ptr)` explicitly converts a handle back to its numeric
-address. `os_pointer_add(ptr, byteOffset)` returns a handle adjusted by a signed
+`FFI.Memory.pointerAddress(ptr)` explicitly converts a handle back to its numeric
+address. `FFI.Memory.pointerAdd(ptr, byteOffset)` returns a handle adjusted by a signed
 byte offset and reports address overflow or underflow.
-Memory accessors, struct unpacking, `os_buffer_from_ptr`, library/function
+Memory accessors, struct unpacking, `Buffer.fromPointer`, library/function
 handles, and native function pointers accept opaque handles as well as legacy
-numeric addresses. `os_struct_pack` accepts a handle for a `ptr` field. Handles
+numeric addresses. `FFI.Struct.pack` accepts a handle for a `ptr` field. Handles
 do not own or validate the pointed-to memory; invalid addresses remain unsafe.
 
-Every successful `os_load_lib` call owns one loader reference and must be paired
-with `os_free_lib`. Releasing a handle not returned by `os_load_lib`, or
+Every successful `FFI.Library.load` call owns one loader reference and must be paired
+with `FFI.Library.free`. Releasing a handle not returned by `FFI.Library.load`, or
 releasing the same reference twice, reports a runtime error. Multiple loads of
 the same library are tracked as separate references. Unload only after native
 calls using the library and its function pointers have finished.
 
-`os_ffi_resource_stats()` returns a dictionary with `allocations`,
+`FFI.Diagnostics.resourceStats()` returns a dictionary with `allocations`,
 `allocated_bytes`, `libraries`, `library_references`, `callbacks`, and
-`active_callbacks` counts. Allocation values cover tracked `os_alloc` blocks;
-library values cover successful `os_load_lib` calls. The counters are diagnostic
+`active_callbacks` counts. Allocation values cover tracked `FFI.Memory.alloc` blocks;
+library values cover successful `FFI.Library.load` calls. The counters are diagnostic
 only: resources are not automatically freed, and native pointers not created by
 these FFI APIs are not included. Each registry is read under its own lock, so
 concurrent resource changes may occur between fields.
 
-### Where `os_load_lib` looks
+### Where `FFI.Library.load` looks
 
 For a bare name such as `"mylib.dll"` the search order is:
 
@@ -102,19 +155,19 @@ passed to it at run time: use `EZ_DLL_PATH`.
 
 ---
 
-## 2. Calling Functions (`os_call` & `os_call_sig`)
+## 2. Calling Functions (`FFI.Call.call` & `FFI.Call.callTyped`)
 
-The FFI cannot infer a C function's signature from an address. `os_call` preserves
-the legacy integer/pointer-slot calling convention; use `os_call_sig` or
-`os_call_sig_arr` when the native function has typed parameters.
+The FFI cannot infer a C function's signature from an address. `FFI.Call.call` preserves
+the legacy integer/pointer-slot calling convention; use `FFI.Call.callTyped` or
+`FFI.Call.callTypedArray` when the native function has typed parameters.
 
-### Basic Inference (`os_call`)
+### Basic Inference (`FFI.Call.call`)
 ```ez
-// Signature: os_call(funcPtr, returnType, ...args)
-result = os_call(msgBox, "int", 0, "Hello from EZ!", "FFI Dialog", 0)
+// Signature: FFI.Call.call(funcPtr, returnType, ...args)
+result = FFI.Call.call(msgBox, "int", 0, "Hello from EZ!", "FFI Dialog", 0)
 ```
 
-### Explicit Signatures (`os_call_sig`)
+### Explicit Signatures (`FFI.Call.callTyped`)
 
 The signature array must contain one recognized type name per argument, and the
 number of values must match it exactly. Integer types are range-checked instead
@@ -130,8 +183,8 @@ compatibility, return type `int` continues to mean a signed 64-bit result;
 declare a C `int` return as `i32`.
 
 ```ez
-// Signature: os_call_sig(funcPtr, returnType, [argTypes...], ...args)
-result = os_call_sig(msgBox, "i32", ["ptr", "string", "string", "u32"], 0, "Hello", "Title", 0)
+// Signature: FFI.Call.callTyped(funcPtr, returnType, [argTypes...], ...args)
+result = FFI.Call.callTyped(msgBox, "i32", ["ptr", "string", "string", "u32"], 0, "Hello", "Title", 0)
 ```
 
 Prefer the actual C widths in typed signatures, for example
@@ -142,21 +195,21 @@ called.
 
 ---
 
-## 3. Raw Memory Allocation (`os_alloc` & `os_free`)
+## 3. Raw Memory Allocation (`FFI.Memory.alloc` & `FFI.Memory.free`)
 
 You can allocate raw bytes on the C-heap. EZ will return the memory address as
-an integer; wrap it with `os_pointer()` to use an opaque handle. Memory allocated
+an integer; wrap it with `FFI.Memory.pointer()` to use an opaque handle. Memory allocated
 this way is **not** garbage collected—you must manually free it.
 
 ```ez
 // Allocate 1024 bytes
-address = os_alloc(1024)
-ptr = os_pointer(address)
+address = FFI.Memory.alloc(1024)
+ptr = FFI.Memory.pointer(address)
 
 // ... use the memory ...
 
 // Free it
-os_free(ptr)
+FFI.Memory.free(ptr)
 ```
 
 ---
@@ -170,7 +223,7 @@ recover.
 
 ### Protection boundaries
 
-- `os_alloc` blocks are bounds-checked when an access starts inside a tracked
+- `FFI.Memory.alloc` blocks are bounds-checked when an access starts inside a tracked
   block. An access that crosses that block's end is rejected. Other addresses,
   including pointers returned by native libraries, are not bounds-checked.
 - Crash guards can recover from access violations or memory faults that occur
@@ -186,22 +239,22 @@ recover.
   isolating untrusted native code requires a separate process.
 
 ### Integer Access
-*   `os_read_uint64(ptr, offset)` / `os_write_uint64(ptr, offset, val)`
-*   `os_read_int64(ptr, offset)` / `os_write_int64(ptr, offset, val)`
-*   `os_read_uint32(ptr, offset)` / `os_write_uint32(ptr, offset, val)`
-*   `os_read_int32(ptr, offset)` / `os_write_int32(ptr, offset, val)`
-*   `os_read_uint16(ptr, offset)` / `os_write_uint16(ptr, offset, val)`
-*   `os_read_int16(ptr, offset)` / `os_write_int16(ptr, offset, val)`
-*   `os_read_byte(ptr, offset)` / `os_write_byte(ptr, offset, val)`
+*   `FFI.Memory.readUInt64(ptr, offset)` / `FFI.Memory.writeUInt64(ptr, offset, val)`
+*   `FFI.Memory.readInt64(ptr, offset)` / `FFI.Memory.writeInt64(ptr, offset, val)`
+*   `FFI.Memory.readUInt32(ptr, offset)` / `FFI.Memory.writeUInt32(ptr, offset, val)`
+*   `FFI.Memory.readInt32(ptr, offset)` / `FFI.Memory.writeInt32(ptr, offset, val)`
+*   `FFI.Memory.readUInt16(ptr, offset)` / `FFI.Memory.writeUInt16(ptr, offset, val)`
+*   `FFI.Memory.readInt16(ptr, offset)` / `FFI.Memory.writeInt16(ptr, offset, val)`
+*   `FFI.Memory.readByte(ptr, offset)` / `FFI.Memory.writeByte(ptr, offset, val)`
 
 ### Floating Point Access
-*   `os_read_float(ptr, offset)` / `os_write_float(ptr, offset, val)`
-*   `os_read_double(ptr, offset)` / `os_write_double(ptr, offset, val)`
+*   `FFI.Memory.readFloat(ptr, offset)` / `FFI.Memory.writeFloat(ptr, offset, val)`
+*   `FFI.Memory.readDouble(ptr, offset)` / `FFI.Memory.writeDouble(ptr, offset, val)`
 
 ### String Access
-*   `os_read_string_ptr(ptr)`: Reads a null-terminated UTF-8 string starting at `ptr`.
-*   `os_read_string_ptr_n(ptr, length)`: Reads up to `length` bytes (stops at NUL).
-*   `os_write_string(ptr, offset, "text")`: Writes string bytes (plus null terminator).
+*   `FFI.Memory.readString(ptr)`: Reads a null-terminated UTF-8 string starting at `ptr`.
+*   `FFI.Memory.readStringN(ptr, length)`: Reads up to `length` bytes (stops at NUL).
+*   `FFI.Memory.writeString(ptr, offset, "text")`: Writes string bytes (plus null terminator).
 
 ---
 
@@ -220,14 +273,14 @@ layouts (`#pragma pack`, `__attribute__((packed)`) are not modeled.
 ```ez
 // Pack values into a byte buffer
 layout = ["i32", "f32", "i64"]
-buffer = os_struct_pack(layout, [42, 3.14, 9000000])
+buffer = FFI.Struct.pack(layout, [42, 3.14, 9000000])
 
 // Unpack bytes back into an array
-values = os_struct_unpack(layout, buffer)
+values = FFI.Struct.unpack(layout, buffer)
 out values[0] // 42
 ```
 
-Use `os_struct_alloc(layout)` to allocate a zeroed byte `Buffer` sized for that exact struct layout.
+Use `FFI.Struct.alloc(layout)` to allocate a zeroed byte `Buffer` sized for that exact struct layout.
 
 ---
 
@@ -241,13 +294,13 @@ task myCallback(hwnd, msg, wparam, lparam) {
     give 0
 }
 
-// Wrap the task: os_ffi_create_callback(sigArray, returnType, fn)
-c_ptr = os_ffi_create_callback(["ptr", "u32", "ptr", "ptr"], "int", myCallback)
+// Wrap the task: FFI.Callback.create(sigArray, returnType, fn)
+c_ptr = FFI.Callback.create(["ptr", "u32", "ptr", "ptr"], "int", myCallback)
 
 // Pass c_ptr to C libraries...
 
 // Clean up when done to prevent memory leaks
-os_ffi_free_callback(c_ptr)
+FFI.Callback.free(c_ptr)
 ```
 
 Callback signatures must use recognized types: `void` (return only),
@@ -260,5 +313,5 @@ may return either a numeric address or an opaque pointer handle.
 Before freeing a callback, first unregister it from the native library and
 ensure no native thread can start another invocation. Freeing while a callback
 is executing reports an error instead of releasing the live closure; after the
-invocation finishes, retry `os_ffi_free_callback`. The callback cannot free
+invocation finishes, retry `FFI.Callback.free`. The callback cannot free
 itself while running.

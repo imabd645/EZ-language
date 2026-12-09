@@ -15,31 +15,31 @@ export model SecureRandom {
 
         // 1. Try Windows BCryptGenRandom
         when CryptoFFI.isWindows and CryptoFFI.fBCryptGenRandom != nil {
-            buf = os_alloc(count + 8)
+            buf = FFI.Memory.alloc(count + 8)
             // BCRYPT_USE_SYS_RNG = 2
-            rc = os_call(CryptoFFI.fBCryptGenRandom, "int", 0, buf, count, 2)
+            rc = FFI.Call.call(CryptoFFI.fBCryptGenRandom, "int", 0, buf, count, 2)
             when rc == 0 {
                 repeat i = 0 to count - 1 {
-                    push(res, os_read_byte(buf, i) & 255)
+                    push(res, FFI.Memory.readByte(buf, i) & 255)
                 }
-                os_free(buf)
+                FFI.Memory.free(buf)
                 give res
             }
-            os_free(buf)
+            FFI.Memory.free(buf)
         }
 
         // 2. Try OpenSSL RAND_bytes on Linux/macOS
         when CryptoFFI.isOpenSSL and CryptoFFI.fRAND_bytes != nil {
-            buf = os_alloc(count + 8)
-            rc = os_call(CryptoFFI.fRAND_bytes, "int", buf, count)
+            buf = FFI.Memory.alloc(count + 8)
+            rc = FFI.Call.call(CryptoFFI.fRAND_bytes, "int", buf, count)
             when rc == 1 {
                 repeat i = 0 to count - 1 {
-                    push(res, os_read_byte(buf, i) & 255)
+                    push(res, FFI.Memory.readByte(buf, i) & 255)
                 }
-                os_free(buf)
+                FFI.Memory.free(buf)
                 give res
             }
-            os_free(buf)
+            FFI.Memory.free(buf)
         }
 
         // 3. Fallback PRNG (xorshift128+ entropy mix)

@@ -9,9 +9,9 @@ use "errors.ez"
 export model OSProcess {
     task pid() {
         when OSFFI.isWindows and OSFFI.getCurrentProcessId != nil {
-            give os_call(OSFFI.getCurrentProcessId, "int")
+            give FFI.Call.call(OSFFI.getCurrentProcessId, "int")
         } other when OSFFI.posixGetPid != nil {
-            give os_call(OSFFI.posixGetPid, "int")
+            give FFI.Call.call(OSFFI.posixGetPid, "int")
         }
         give 0
     }
@@ -37,25 +37,25 @@ export model OSProcess {
             raise_process("popen C runtime function not available on this platform", str(cmd))
         }
 
-        filePtr = os_call(OSFFI.popen, "ptr", shellCmd, "r")
+        filePtr = FFI.Call.call(OSFFI.popen, "ptr", shellCmd, "r")
         when filePtr == 0 or filePtr == nil {
             raise_process("Failed to start process", str(cmd))
         }
 
-        buf = os_alloc(4096)
+        buf = FFI.Memory.alloc(4096)
         output = ""
-        while os_call(OSFFI.feof, "int", filePtr) == 0 {
-            charPtr = os_call(OSFFI.fgets, "ptr", buf, 4096, filePtr)
+        while FFI.Call.call(OSFFI.feof, "int", filePtr) == 0 {
+            charPtr = FFI.Call.call(OSFFI.fgets, "ptr", buf, 4096, filePtr)
             when charPtr != 0 and charPtr != nil {
-                output = output + os_read_string_ptr(charPtr)
+                output = output + FFI.Memory.readString(charPtr)
             }
         }
 
         exitCode = 0
         when OSFFI.pclose != nil {
-            exitCode = os_call(OSFFI.pclose, "int", filePtr)
+            exitCode = FFI.Call.call(OSFFI.pclose, "int", filePtr)
         }
-        os_free(buf)
+        FFI.Memory.free(buf)
 
         ok = (exitCode == 0)
         when opts["check"] == true and not ok {
@@ -72,7 +72,7 @@ export model OSProcess {
 
     task system(cmd) {
         when OSFFI.system != nil {
-            give os_call(OSFFI.system, "int", str(cmd))
+            give FFI.Call.call(OSFFI.system, "int", str(cmd))
         }
         give -1
     }
@@ -80,7 +80,7 @@ export model OSProcess {
     task exit(code = 0) {
         when isNil(code) { code = 0 }
         when OSFFI.exitProc != nil {
-            os_call(OSFFI.exitProc, "int", code)
+            FFI.Call.call(OSFFI.exitProc, "int", code)
         }
     }
 }

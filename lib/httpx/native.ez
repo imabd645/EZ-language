@@ -10,8 +10,8 @@
 # the status. This module is the thin layer over it; nothing above this file
 # knows about handles.
 #
-# Bodies are byte-exact in both directions. `os_write_string` copies the whole
-# string with memcpy, and `os_buffer_from_ptr` copies back the same way, so an
+# Bodies are byte-exact in both directions. `FFI.Memory.writeString` copies the whole
+# string with memcpy, and `Buffer.fromPointer` copies back the same way, so an
 # image survives the round trip -- which matters the moment anyone uploads one.
 # ============================================================================
 
@@ -45,19 +45,19 @@ task probe() {
     when _probed { give _ready }
     _probed = true
     try {
-        _lib = os_load_lib("winhttp.dll")
+        _lib = FFI.Library.load("winhttp.dll")
         when _lib == nil or _lib == 0 { give false }
         names = ["WinHttpOpen", "WinHttpConnect", "WinHttpOpenRequest", "WinHttpSendRequest",
                  "WinHttpReceiveResponse", "WinHttpQueryHeaders", "WinHttpQueryDataAvailable",
                  "WinHttpReadData", "WinHttpCloseHandle", "WinHttpSetTimeouts", "WinHttpSetOption"]
         get name in names {
-            handle = os_get_func(_lib, name)
+            handle = FFI.Library.getFunction(_lib, name)
             when handle == nil or handle == 0 { give false }
             _fn[name] = handle
         }
-        _kernel = os_load_lib("kernel32.dll")
+        _kernel = FFI.Library.load("kernel32.dll")
         when _kernel != nil and _kernel != 0 {
-            _fn["GetLastError"] = os_get_func(_kernel, "GetLastError")
+            _fn["GetLastError"] = FFI.Library.getFunction(_kernel, "GetLastError")
         }
         _ready = true
     }
@@ -69,7 +69,7 @@ export task isAvailable() { give probe() }
 
 task lastError() {
     when has_key(_fn, "GetLastError") == false { give 0 }
-    give os_call(_fn["GetLastError"], "u32")
+    give FFI.Call.call(_fn["GetLastError"], "u32")
 }
 
 # ── string marshalling ──────────────────────────────────────────────────────
@@ -79,16 +79,16 @@ task lastError() {
 task wide(text) {
     body = str(text)
     total = len(body)
-    buf = os_alloc((total + 1) * 2)
+    buf = FFI.Memory.alloc((total + 1) * 2)
     index = 0
     repeat i = 0 to total - 1 {
         code = ord(substr(body, i, 1))
-        os_write_byte(buf, index, code % 256)
-        os_write_byte(buf, index + 1, floor(code / 256) % 256)
+        FFI.Memory.writeByte(buf, index, code % 256)
+        FFI.Memory.writeByte(buf, index + 1, floor(code / 256) % 256)
         index = index + 2
     }
-    os_write_byte(buf, index, 0)
-    os_write_byte(buf, index + 1, 0)
+    FFI.Memory.writeByte(buf, index, 0)
+    FFI.Memory.writeByte(buf, index + 1, 0)
     give buf
 }
 
@@ -98,12 +98,12 @@ task fromWide(ptr, byteLength) {
     result = ""
     index = 0
     while index + 1 < byteLength {
-        code = os_read_byte(ptr, index) + os_read_byte(ptr, index + 1) * 256
+        code = FFI.Memory.readByte(ptr, index) + FFI.Memory.readByte(ptr, index + 1) * 256
         index = index + 2
         when code == 0 { give result }
         # A surrogate pair is one character split across two code units.
         when code >= 55296 and code <= 56319 and index + 1 < byteLength {
-            low = os_read_byte(ptr, index) + os_read_byte(ptr, index + 1) * 256
+            low = FFI.Memory.readByte(ptr, index) + FFI.Memory.readByte(ptr, index + 1) * 256
             when low >= 56320 and low <= 57343 {
                 code = 65536 + (code - 55296) * 1024 + (low - 56320)
                 index = index + 2
@@ -129,7 +129,7 @@ task encodeUtf8(code) {
 task freeAll(pointers) {
     get p in pointers {
         when p != nil and p != 0 {
-            try { os_free(p) } catch (e) { }
+            try { FFI.Memory.free(p) } catch (e) { }
         }
     }
     give nil
@@ -157,11 +157,11 @@ export task perform(request) {
     try {
         agent = wide(request["agent"])
         push(owned, agent)
-        session = os_call(_fn["WinHttpOpen"], "ptr", agent, ACCESS_AUTOMATIC_PROXY, 0, 0, 0)
+        session = FFI.Call.call(_fn["WinHttpOpen"], "ptr", agent, ACCESS_AUTOMATIC_PROXY, 0, 0, 0)
         # Automatic proxy discovery needs Windows 8.1; fall back rather than
         # failing on a machine that does not have it.
         when session == 0 {
-            session = os_call(_fn["WinHttpOpen"], "ptr", agent, ACCESS_DEFAULT_PROXY, 0, 0, 0)
+            session = FFI.Call.call(_fn["WinHttpOpen"], "ptr", agent, ACCESS_DEFAULT_PROXY, 0, 0, 0)
         }
         when session == 0 {
             freeAll(owned)
@@ -170,11 +170,11 @@ export task perform(request) {
 
         timeout = request["timeoutMs"]
         when timeout == nil or timeout <= 0 { timeout = 30000 }
-        os_call(_fn["WinHttpSetTimeouts"], "int", session, timeout, timeout, timeout, timeout)
+        FFI.Call.call(_fn["WinHttpSetTimeouts"], "int", session, timeout, timeout, timeout, timeout)
 
         host = wide(request["host"])
         push(owned, host)
-        connection = os_call(_fn["WinHttpConnect"], "ptr", session, host, request["port"], 0)
+        connection = FFI.Call.call(_fn["WinHttpConnect"], "ptr", session, host, request["port"], 0)
         when connection == 0 {
             code = lastError()
             closeAll(session, 0, 0)
@@ -188,7 +188,7 @@ export task perform(request) {
         push(owned, path)
         flags = 0
         when request["secure"] { flags = WINHTTP_FLAG_SECURE }
-        handle = os_call(_fn["WinHttpOpenRequest"], "ptr", connection, verb, path, 0, 0, 0, flags)
+        handle = FFI.Call.call(_fn["WinHttpOpenRequest"], "ptr", connection, verb, path, 0, 0, 0, flags)
         when handle == 0 {
             code = lastError()
             closeAll(session, connection, 0)
@@ -197,18 +197,18 @@ export task perform(request) {
         }
 
         when request["followRedirects"] == false {
-            optionBuf = os_alloc(4)
-            os_write_int32(optionBuf, 0, DISABLE_REDIRECTS)
-            os_call(_fn["WinHttpSetOption"], "int", handle, OPTION_DISABLE_FEATURE, optionBuf, 4)
-            os_free(optionBuf)
+            optionBuf = FFI.Memory.alloc(4)
+            FFI.Memory.writeInt32(optionBuf, 0, DISABLE_REDIRECTS)
+            FFI.Call.call(_fn["WinHttpSetOption"], "int", handle, OPTION_DISABLE_FEATURE, optionBuf, 4)
+            FFI.Memory.free(optionBuf)
         }
         # Only when explicitly asked: certificate checking is the whole point
         # of using TLS, and turning it off silently would be indefensible.
         when request["insecure"] {
-            securityBuf = os_alloc(4)
-            os_write_int32(securityBuf, 0, SECURITY_IGNORE_ALL)
-            os_call(_fn["WinHttpSetOption"], "int", handle, OPTION_SECURITY_FLAGS, securityBuf, 4)
-            os_free(securityBuf)
+            securityBuf = FFI.Memory.alloc(4)
+            FFI.Memory.writeInt32(securityBuf, 0, SECURITY_IGNORE_ALL)
+            FFI.Call.call(_fn["WinHttpSetOption"], "int", handle, OPTION_SECURITY_FLAGS, securityBuf, 4)
+            FFI.Memory.free(securityBuf)
         }
 
         headerText = request["headers"]
@@ -225,14 +225,14 @@ export task perform(request) {
         bodyLen = 0
         when body != nil and len(body) > 0 {
             bodyLen = len(body)
-            bodyPtr = os_alloc(bodyLen + 1)
+            bodyPtr = FFI.Memory.alloc(bodyLen + 1)
             push(owned, bodyPtr)
             # One memcpy, and embedded NULs survive it -- a body written a byte
             # at a time would be unusably slow for anything real.
-            os_write_string(bodyPtr, 0, body)
+            FFI.Memory.writeString(bodyPtr, 0, body)
         }
 
-        sent = os_call(_fn["WinHttpSendRequest"], "int", handle, headerPtr, headerLen,
+        sent = FFI.Call.call(_fn["WinHttpSendRequest"], "int", handle, headerPtr, headerLen,
                        bodyPtr, bodyLen, bodyLen, 0)
         when sent == 0 {
             code = lastError()
@@ -241,7 +241,7 @@ export task perform(request) {
             give failure(`httpx: sending the request failed ({describeError(code)})`)
         }
 
-        received = os_call(_fn["WinHttpReceiveResponse"], "int", handle, 0)
+        received = FFI.Call.call(_fn["WinHttpReceiveResponse"], "int", handle, 0)
         when received == 0 {
             code = lastError()
             closeAll(session, connection, handle)
@@ -271,44 +271,44 @@ task failure(message) {
 task closeAll(session, connection, handle) {
     get h in [handle, connection, session] {
         when h != nil and h != 0 {
-            try { os_call(_fn["WinHttpCloseHandle"], "int", h) } catch (e) { }
+            try { FFI.Call.call(_fn["WinHttpCloseHandle"], "int", h) } catch (e) { }
         }
     }
     give nil
 }
 
 task readStatus(handle) {
-    statusBuf = os_alloc(4)
-    sizeBuf = os_alloc(4)
-    os_write_int32(statusBuf, 0, 0)
-    os_write_int32(sizeBuf, 0, 4)
-    ok = os_call(_fn["WinHttpQueryHeaders"], "int", handle,
+    statusBuf = FFI.Memory.alloc(4)
+    sizeBuf = FFI.Memory.alloc(4)
+    FFI.Memory.writeInt32(statusBuf, 0, 0)
+    FFI.Memory.writeInt32(sizeBuf, 0, 4)
+    ok = FFI.Call.call(_fn["WinHttpQueryHeaders"], "int", handle,
                  QUERY_STATUS_CODE + QUERY_FLAG_NUMBER, 0, statusBuf, sizeBuf, 0)
     status = 0
-    when ok != 0 { status = os_read_int32(statusBuf, 0) }
-    os_free(statusBuf)
-    os_free(sizeBuf)
+    when ok != 0 { status = FFI.Memory.readInt32(statusBuf, 0) }
+    FFI.Memory.free(statusBuf)
+    FFI.Memory.free(sizeBuf)
     give status
 }
 
 # WinHttpQueryHeaders has no way to report a size except by failing, so the
 # first call is expected to fail with ERROR_INSUFFICIENT_BUFFER.
 task readHeaders(handle) {
-    sizeBuf = os_alloc(4)
-    os_write_int32(sizeBuf, 0, 0)
-    os_call(_fn["WinHttpQueryHeaders"], "int", handle, QUERY_RAW_HEADERS_CRLF, 0, 0, sizeBuf, 0)
-    needed = os_read_int32(sizeBuf, 0)
+    sizeBuf = FFI.Memory.alloc(4)
+    FFI.Memory.writeInt32(sizeBuf, 0, 0)
+    FFI.Call.call(_fn["WinHttpQueryHeaders"], "int", handle, QUERY_RAW_HEADERS_CRLF, 0, 0, sizeBuf, 0)
+    needed = FFI.Memory.readInt32(sizeBuf, 0)
     when needed <= 0 {
-        os_free(sizeBuf)
+        FFI.Memory.free(sizeBuf)
         give ""
     }
-    buf = os_alloc(needed + 2)
-    os_write_int32(sizeBuf, 0, needed)
-    ok = os_call(_fn["WinHttpQueryHeaders"], "int", handle, QUERY_RAW_HEADERS_CRLF, 0, buf, sizeBuf, 0)
+    buf = FFI.Memory.alloc(needed + 2)
+    FFI.Memory.writeInt32(sizeBuf, 0, needed)
+    ok = FFI.Call.call(_fn["WinHttpQueryHeaders"], "int", handle, QUERY_RAW_HEADERS_CRLF, 0, buf, sizeBuf, 0)
     text = ""
     when ok != 0 { text = fromWide(buf, needed) }
-    os_free(buf)
-    os_free(sizeBuf)
+    FFI.Memory.free(buf)
+    FFI.Memory.free(sizeBuf)
     give text
 }
 
@@ -318,22 +318,22 @@ task readBody(handle) {
     pieces = []
     reading = true
     while reading {
-        availBuf = os_alloc(4)
-        os_write_int32(availBuf, 0, 0)
-        ok = os_call(_fn["WinHttpQueryDataAvailable"], "int", handle, availBuf)
-        available = os_read_int32(availBuf, 0)
-        os_free(availBuf)
+        availBuf = FFI.Memory.alloc(4)
+        FFI.Memory.writeInt32(availBuf, 0, 0)
+        ok = FFI.Call.call(_fn["WinHttpQueryDataAvailable"], "int", handle, availBuf)
+        available = FFI.Memory.readInt32(availBuf, 0)
+        FFI.Memory.free(availBuf)
         when ok == 0 or available <= 0 { reading = false }
         other {
-            chunk = os_alloc(available + 1)
-            readBuf = os_alloc(4)
-            os_write_int32(readBuf, 0, 0)
-            os_call(_fn["WinHttpReadData"], "int", handle, chunk, available, readBuf)
-            got = os_read_int32(readBuf, 0)
-            when got > 0 { push(pieces, buf_to_str(os_buffer_from_ptr(chunk, got))) }
+            chunk = FFI.Memory.alloc(available + 1)
+            readBuf = FFI.Memory.alloc(4)
+            FFI.Memory.writeInt32(readBuf, 0, 0)
+            FFI.Call.call(_fn["WinHttpReadData"], "int", handle, chunk, available, readBuf)
+            got = FFI.Memory.readInt32(readBuf, 0)
+            when got > 0 { push(pieces, buf_to_str(Buffer.fromPointer(chunk, got))) }
             other { reading = false }
-            os_free(chunk)
-            os_free(readBuf)
+            FFI.Memory.free(chunk)
+            FFI.Memory.free(readBuf)
         }
     }
     give join(pieces, "")

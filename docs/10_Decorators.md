@@ -1,8 +1,8 @@
 # Decorators
 
 A decorator is an `@name` written directly above a `task` or `model` that changes
-how it behaves. EZ has four built into the interpreter, plus a `decorator`
-keyword for writing your own.
+how it behaves. EZ has built-in behavior decorators and call-time metadata
+decorators, plus a `decorator` keyword for writing your own.
 
 ```ez
 @cached
@@ -31,10 +31,19 @@ Several may be stacked, one per line.
 | `@audited` | model | Records every property change |
 | `@snapshot` | model | Enables `snapshot()`, `rollback()`, `snapshot_diff()` |
 | `@ratelimit(n, "period")` | task | Caps how often the task may be called |
+| `@deprecated("replacement")` | task / model method | Warns once when the declaration is first called |
+| `@unsafe("reason")` | task / model method | Marks a call as unsafe and warns once |
+| `@unstable("reason")` | task / model method | Marks an API as unstable and warns once |
+| `@platform("name")` | task / model method | Warns if called on a different platform; does not block the call |
 
 Applying one to the wrong kind of declaration is **silently ignored** — the
 parser accepts `@audited` on a task, and nothing happens. There is no warning, so
 check the target when a decorator seems to do nothing.
+
+The metadata decorators use the existing user-decorator mechanism. `@deprecated`
+can be used without parentheses for a generic warning; pass a string to explain
+the replacement. `@platform` accepts the platform names returned by `os()`.
+These warnings are advisory and do not enforce security or platform restrictions.
 
 ---
 
@@ -202,7 +211,8 @@ recognised as the built-in decorator.
 
 ## Writing your own
 
-Any `@name` that is not one of the five built-ins is a **user decorator**: the
+Any `@name` that is not a built-in decorator or metadata attribute is a
+**user decorator**: the
 name is looked up as a function and applied to the declaration.
 
 Declare one with the `decorator` keyword, taking the decorated function and

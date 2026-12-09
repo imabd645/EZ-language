@@ -16,13 +16,13 @@ export task memory() {
     }
 
     buf = buffer(64)
-    addr = os_buffer_addr(buf)
-    os_write_int32(addr, 0, 64)
-    os_call(fn, "int", addr)
+    addr = Buffer.address(buf)
+    FFI.Memory.writeInt32(addr, 0, 64)
+    FFI.Call.call(fn, "int", addr)
 
-    load = os_read_int32(addr, 4)
-    totalPhys = os_read_int64(addr, 8)
-    availPhys = os_read_int64(addr, 16)
+    load = FFI.Memory.readInt32(addr, 4)
+    totalPhys = FFI.Memory.readInt64(addr, 8)
+    availPhys = FFI.Memory.readInt64(addr, 16)
     usedPhys = totalPhys - availPhys
 
     mb = 1024.0 * 1024.0

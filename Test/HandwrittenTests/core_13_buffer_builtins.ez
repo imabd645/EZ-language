@@ -75,5 +75,5 @@ try {
 }
 
 // 9. Null pointer / FFI edge case
-nullBuffer = os_buffer_from_ptr(0, 0)
+nullBuffer = Buffer.fromPointer(0, 0)
 out "nullBuffer size: " + str(buf_size(nullBuffer))

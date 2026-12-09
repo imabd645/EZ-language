@@ -47,29 +47,29 @@ export task createCarrier(outputPath, width = 300, height = 200, color = "#4682B
     fileSize = 54 + imageSize
 
     buf = buffer(fileSize)
-    addr = os_buffer_addr(buf)
+    addr = Buffer.address(buf)
 
     # 1. BMP Header (14 bytes)
-    os_write_byte(addr, 0, 0x42) # 'B'
-    os_write_byte(addr, 1, 0x4D) # 'M'
-    os_write_int32(addr, 2, fileSize)
-    os_write_int32(addr, 6, 0)
-    os_write_int32(addr, 10, 54) # Pixel offset
+    FFI.Memory.writeByte(addr, 0, 0x42) # 'B'
+    FFI.Memory.writeByte(addr, 1, 0x4D) # 'M'
+    FFI.Memory.writeInt32(addr, 2, fileSize)
+    FFI.Memory.writeInt32(addr, 6, 0)
+    FFI.Memory.writeInt32(addr, 10, 54) # Pixel offset
 
     # 2. DIB Header (40 bytes)
-    os_write_int32(addr, 14, 40)
-    os_write_int32(addr, 18, width)
-    os_write_int32(addr, 22, height)
-    os_write_byte(addr, 26, 1) # Planes = 1
-    os_write_byte(addr, 27, 0)
-    os_write_byte(addr, 28, 24) # 24 bpp
-    os_write_byte(addr, 29, 0)
-    os_write_int32(addr, 30, 0) # BI_RGB
-    os_write_int32(addr, 34, imageSize)
-    os_write_int32(addr, 38, 2835)
-    os_write_int32(addr, 42, 2835)
-    os_write_int32(addr, 46, 0)
-    os_write_int32(addr, 50, 0)
+    FFI.Memory.writeInt32(addr, 14, 40)
+    FFI.Memory.writeInt32(addr, 18, width)
+    FFI.Memory.writeInt32(addr, 22, height)
+    FFI.Memory.writeByte(addr, 26, 1) # Planes = 1
+    FFI.Memory.writeByte(addr, 27, 0)
+    FFI.Memory.writeByte(addr, 28, 24) # 24 bpp
+    FFI.Memory.writeByte(addr, 29, 0)
+    FFI.Memory.writeInt32(addr, 30, 0) # BI_RGB
+    FFI.Memory.writeInt32(addr, 34, imageSize)
+    FFI.Memory.writeInt32(addr, 38, 2835)
+    FFI.Memory.writeInt32(addr, 42, 2835)
+    FFI.Memory.writeInt32(addr, 46, 0)
+    FFI.Memory.writeInt32(addr, 50, 0)
 
     # 3. Pixel Data (BGR format)
     repeat y = 0 to height - 1 {
@@ -80,12 +80,12 @@ export task createCarrier(outputPath, width = 300, height = 200, color = "#4682B
             curG = (g + floor((y * 20) / height)) % 256
             curR = r % 256
 
-            os_write_byte(addr, pxOffset + 0, curB)
-            os_write_byte(addr, pxOffset + 1, curG)
-            os_write_byte(addr, pxOffset + 2, curR)
+            FFI.Memory.writeByte(addr, pxOffset + 0, curB)
+            FFI.Memory.writeByte(addr, pxOffset + 1, curG)
+            FFI.Memory.writeByte(addr, pxOffset + 2, curR)
         }
         repeat pad = (width * 3) to rowSize - 1 {
-            os_write_byte(addr, rowOffset + pad, 0)
+            FFI.Memory.writeByte(addr, rowOffset + pad, 0)
         }
     }
 

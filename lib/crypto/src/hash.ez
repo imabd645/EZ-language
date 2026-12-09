@@ -16,52 +16,52 @@ export model Hash {
     // Internal: Hash computation on Windows via CryptoAPI
     static task _hashWin(calg, data, outLen) {
         CryptoFFI.init()
-        hBuf = os_alloc(8)
-        rc = os_call(CryptoFFI.fCryptAcquireContext, "int", hBuf, 0, 0, 24, 0xF0000000)
+        hBuf = FFI.Memory.alloc(8)
+        rc = FFI.Call.call(CryptoFFI.fCryptAcquireContext, "int", hBuf, 0, 0, 24, 0xF0000000)
         when rc == 0 {
-            os_free(hBuf)
+            FFI.Memory.free(hBuf)
             throw "Hash._hashWin: CryptAcquireContext failed"
         }
-        hProv = os_read_uint64(hBuf, 0)
+        hProv = FFI.Memory.readUInt64(hBuf, 0)
 
-        hHashBuf = os_alloc(8)
-        rc = os_call(CryptoFFI.fCryptCreateHash, "int", hProv, calg, 0, 0, hHashBuf)
+        hHashBuf = FFI.Memory.alloc(8)
+        rc = FFI.Call.call(CryptoFFI.fCryptCreateHash, "int", hProv, calg, 0, 0, hHashBuf)
         when rc == 0 {
-            os_free(hBuf)
-            os_free(hHashBuf)
-            os_call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
+            FFI.Memory.free(hBuf)
+            FFI.Memory.free(hHashBuf)
+            FFI.Call.call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
             throw "Hash._hashWin: CryptCreateHash failed"
         }
-        hHash = os_read_uint64(hHashBuf, 0)
+        hHash = FFI.Memory.readUInt64(hHashBuf, 0)
 
         dataLen = len(data)
-        dataBuf = os_alloc(dataLen > 0 ? dataLen : 1)
+        dataBuf = FFI.Memory.alloc(dataLen > 0 ? dataLen : 1)
         when dataLen > 0 {
             isStr = typeOf(data) == "string"
             repeat i = 0 to dataLen - 1 {
                 b = isStr ? ord(substr(data, i, 1)) : data[i]
-                os_write_byte(dataBuf, i, b & 255)
+                FFI.Memory.writeByte(dataBuf, i, b & 255)
             }
-            os_call(CryptoFFI.fCryptHashData, "int", hHash, dataBuf, dataLen, 0)
+            FFI.Call.call(CryptoFFI.fCryptHashData, "int", hHash, dataBuf, dataLen, 0)
         }
-        os_free(dataBuf)
+        FFI.Memory.free(dataBuf)
 
-        outBuf = os_alloc(outLen + 8)
-        lenBuf = os_alloc(8)
-        os_write_uint32(lenBuf, 0, outLen)
-        os_call(CryptoFFI.fCryptGetHashParam, "int", hHash, _HP_HASHVAL, outBuf, lenBuf, 0)
+        outBuf = FFI.Memory.alloc(outLen + 8)
+        lenBuf = FFI.Memory.alloc(8)
+        FFI.Memory.writeUInt32(lenBuf, 0, outLen)
+        FFI.Call.call(CryptoFFI.fCryptGetHashParam, "int", hHash, _HP_HASHVAL, outBuf, lenBuf, 0)
 
         res = []
         repeat i = 0 to outLen - 1 {
-            push(res, os_read_byte(outBuf, i) & 255)
+            push(res, FFI.Memory.readByte(outBuf, i) & 255)
         }
 
-        os_free(outBuf)
-        os_free(lenBuf)
-        os_free(hHashBuf)
-        os_free(hBuf)
-        os_call(CryptoFFI.fCryptDestroyHash, "int", hHash)
-        os_call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
+        FFI.Memory.free(outBuf)
+        FFI.Memory.free(lenBuf)
+        FFI.Memory.free(hHashBuf)
+        FFI.Memory.free(hBuf)
+        FFI.Call.call(CryptoFFI.fCryptDestroyHash, "int", hHash)
+        FFI.Call.call(CryptoFFI.fCryptReleaseContext, "int", hProv, 0)
         give res
     }
 
@@ -69,24 +69,24 @@ export model Hash {
     static task _hashOpenSSL(fn, data, outLen) {
         CryptoFFI.init()
         dataLen = len(data)
-        dataBuf = os_alloc(dataLen > 0 ? dataLen : 1)
+        dataBuf = FFI.Memory.alloc(dataLen > 0 ? dataLen : 1)
         when dataLen > 0 {
             isStr = typeOf(data) == "string"
             repeat i = 0 to dataLen - 1 {
                 b = isStr ? ord(substr(data, i, 1)) : data[i]
-                os_write_byte(dataBuf, i, b & 255)
+                FFI.Memory.writeByte(dataBuf, i, b & 255)
             }
         }
-        outBuf = os_alloc(outLen + 8)
-        os_call(fn, "ptr", dataBuf, dataLen, outBuf)
+        outBuf = FFI.Memory.alloc(outLen + 8)
+        FFI.Call.call(fn, "ptr", dataBuf, dataLen, outBuf)
 
         res = []
         repeat i = 0 to outLen - 1 {
-            push(res, os_read_byte(outBuf, i) & 255)
+            push(res, FFI.Memory.readByte(outBuf, i) & 255)
         }
 
-        os_free(dataBuf)
-        os_free(outBuf)
+        FFI.Memory.free(dataBuf)
+        FFI.Memory.free(outBuf)
         give res
     }
 

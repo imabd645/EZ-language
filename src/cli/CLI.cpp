@@ -970,13 +970,16 @@ static std::string normalizeBuiltinDocName(std::string name) {
     return trimDocHeading(std::move(name));
 }
 
-static bool sectionHasBuiltinName(const std::string& sectionName, const std::string& name) {
+static bool sectionHasBuiltinName(const std::string& sectionName, const std::string& name,
+                                 bool exactOnly = false) {
     const std::string normalizedName = normalizeBuiltinDocName(name);
     size_t start = 0;
     while (start <= sectionName.size()) {
         const size_t separator = sectionName.find('/', start);
         const size_t end = separator == std::string::npos ? sectionName.size() : separator;
-        if (normalizeBuiltinDocName(sectionName.substr(start, end - start)) == normalizedName) {
+        const std::string candidate = trimDocHeading(sectionName.substr(start, end - start));
+        if (candidate == name ||
+            (!exactOnly && normalizeBuiltinDocName(candidate) == normalizedName)) {
             return true;
         }
         if (separator == std::string::npos) break;
@@ -1090,6 +1093,12 @@ static void printBuiltinDoc(const std::string& markdown) {
 }
 
 bool showBuiltinDoc(const std::string& name) {
+    for (const auto& section : builtinDocSections()) {
+        if (sectionHasBuiltinName(section.name, name, true)) {
+            printBuiltinDoc(section.text);
+            return true;
+        }
+    }
     for (const auto& section : builtinDocSections()) {
         if (sectionHasBuiltinName(section.name, name)) {
             printBuiltinDoc(section.text);

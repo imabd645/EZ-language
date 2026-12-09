@@ -176,5 +176,6 @@ void registerFFIMemory(RuntimeContext& interp);
 void registerFFICall(RuntimeContext& interp);
 void registerFFIStruct(RuntimeContext& interp);
 void registerFFICallback(RuntimeContext& interp);
+void registerFFINamespaces(RuntimeContext& interp);
 
 #endif // EZ_BUILTINS_FFI_INTERNAL_H

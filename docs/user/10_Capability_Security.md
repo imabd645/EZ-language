@@ -8,7 +8,7 @@ EZ includes a capability-based security sandbox designed to safely inspect and r
 
 By default, scripts executed with `--safe` run in an isolated environment with restricted access:
 
-- **Native FFI (`os_load_lib`, `FFI.*`)**: Denied.
+- **Native FFI (`FFI.Library.load`, `FFI.*`)**: Denied.
 - **Process Execution (`system`, `exec`)**: Denied.
 - **Network Access (`http_get`, `fetch`, sockets)**: Denied.
 - **File System Writes (`writeFile`, `appendFile`, `File("w")`)**: Denied.

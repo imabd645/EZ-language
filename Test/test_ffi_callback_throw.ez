@@ -30,15 +30,15 @@ task check(name, actual, expected) {
 
 out "=== exception inside an FFI callback on a worker thread ==="
 
-user32 = os_load_lib("user32.dll")
-enumWindows = os_get_func(user32, "EnumWindows")
+user32 = FFI.Library.load("user32.dll")
+enumWindows = FFI.Library.getFunction(user32, "EnumWindows")
 
 # --- 1. runtime error caught inside the callback ----------------------------
 state = {"ran": false, "caught": false, "freeRejected": false}
 cb1 = |hwnd, lparam| {
     state["ran"] = true
     try {
-        os_ffi_free_callback(ref1)
+        FFI.Callback.free(ref1)
     } catch (e) {
         state["freeRejected"] = true
     }
@@ -50,10 +50,10 @@ cb1 = |hwnd, lparam| {
     }
     give 0                    # stop after the first window
 }
-ref1 = os_ffi_create_callback(["ptr", "ptr"], "int", cb1)
+ref1 = FFI.Callback.create(["ptr", "ptr"], "int", cb1)
 
 task worker1() {
-    os_call(enumWindows, "int", ref1, 0)
+    FFI.Call.call(enumWindows, "int", ref1, 0)
     give "worker1 done"
 }
 r1 = await spawn(worker1)
@@ -61,9 +61,9 @@ check("worker survived a caught runtime error", r1, "worker1 done")
 check("the callback actually ran", state["ran"], true)
 check("the error was caught inside the callback", state["caught"], true)
 check("free during callback execution is rejected", state["freeRejected"], true)
-check("callback remains registered after rejected free", os_is_callback(ref1), true)
-os_ffi_free_callback(ref1)
-check("callback is unregistered after free", os_is_callback(ref1), false)
+check("callback remains registered after rejected free", FFI.Callback.isCallback(ref1), true)
+FFI.Callback.free(ref1)
+check("callback is unregistered after free", FFI.Callback.isCallback(ref1), false)
 
 # --- 2. `throw` caught inside the callback ----------------------------------
 state2 = {"caught": false}
@@ -71,15 +71,15 @@ cb2 = |hwnd, lparam| {
     try { throw "boom" } catch (e) { state2["caught"] = true }
     give 0
 }
-ref2 = os_ffi_create_callback(["ptr", "ptr"], "int", cb2)
-task worker2() { os_call(enumWindows, "int", ref2, 0)  give "worker2 done" }
+ref2 = FFI.Callback.create(["ptr", "ptr"], "int", cb2)
+task worker2() { FFI.Call.call(enumWindows, "int", ref2, 0)  give "worker2 done" }
 # NB: `await` is a prefix operator; do not nest it inline as a call argument
 # (`f(await spawn(x))` mis-parses). Await into a variable first.
 f2 = spawn(worker2)
 r2 = await f2
 check("worker survived a caught throw", r2, "worker2 done")
 check("the throw was caught", state2["caught"], true)
-os_ffi_free_callback(ref2)
+FFI.Callback.free(ref2)
 
 # --- 3. the VM is still healthy afterward -----------------------------------
 task compute(a, b) { give a * b + 1 }
@@ -96,23 +96,23 @@ while i < 10 {
         try { z = nil  w = z["x"] } catch (e) { s["c"] = true }
         give 0
     }
-    refN = os_ffi_create_callback(["ptr", "ptr"], "int", cbN)
-    task workerN() { os_call(enumWindows, "int", refN, 0)  give "ok" }
+    refN = FFI.Callback.create(["ptr", "ptr"], "int", cbN)
+    task workerN() { FFI.Call.call(enumWindows, "int", refN, 0)  give "ok" }
     fN = spawn(workerN)
     rN = await fN
-    os_ffi_free_callback(refN)
+    FFI.Callback.free(refN)
     i = i + 1
 }
 check("10 worker callbacks with errors survived", compute(2, 3), 7)
 
 invalidSignatureCaught = false
 try {
-    os_ffi_create_callback(["unknown"], "int", cb1)
+    FFI.Callback.create(["unknown"], "int", cb1)
 } catch (e) {
     invalidSignatureCaught = true
 }
 check("unsupported callback types are rejected", invalidSignatureCaught, true)
-os_free_lib(user32)
+FFI.Library.free(user32)
 
 out ""
 out "========================================"

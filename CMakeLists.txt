@@ -130,6 +130,7 @@ set(SOURCES
     src/builtins/data/JSON.cpp
     src/builtins/data/Type.cpp
     src/builtins/FFI/FFI.cpp
+    src/builtins/FFI/FFINamespaces.cpp
     src/builtins/FFI/FFISupport.cpp
     src/builtins/FFI/FFIMemory.cpp
     src/builtins/FFI/FFICall.cpp
@@ -254,8 +255,12 @@ if(BUILD_TESTING)
     add_cli_smoke_test(cli_builtin_doc_alias doc_alias)
     add_cli_smoke_test(cli_builtin_class_doc doc_class)
     add_cli_smoke_test(cli_builtin_file_class_doc doc_file_class)
+    add_cli_smoke_test(cli_ffi_namespaced_doc doc_ffi_namespace)
+    add_cli_smoke_test(cli_buffer_namespace_doc doc_buffer_namespace)
+    add_cli_smoke_test(cli_ffi_namespace_permissions ffi_permissions)
     add_cli_smoke_test(cli_help_builtin_doc help_builtin)
     add_cli_smoke_test(cli_builtin_doc_list doc_list)
+    add_cli_smoke_test(cli_ffi_namespaces_attributes ffi_migration)
     add_cli_smoke_test(cli_unknown_builtin_doc unknown_doc)
     add_cli_smoke_test(cli_user_task_doc user_doc)
     add_cli_smoke_test(cli_missing_task_doc missing_user_doc)

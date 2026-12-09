@@ -1,0 +1,63 @@
+out "=== Async File class and future combinators ==="
+
+tempPath = "temp_async_file_test.txt"
+File.remove(tempPath)
+
+// 1. Async File write (3rd arg = true)
+wf = File(tempPath, "w", true)
+assert(await wf.writeLine("line-1"), "async writeLine")
+assert(await wf.write("line-2"), "async write")
+assert(await wf.flush(), "async flush")
+sz = await wf.size()
+assert(sz >= 12, "async size")
+assert(await wf.close(), "async close")
+
+// 2. Async File read
+rf = File(tempPath, "r", true)
+first = await rf.readLine()
+assert(first == "line-1", "async readLine")
+second = await rf.read(6)
+assert(second == "line-2", "async read")
+assert(await rf.seek(0), "async seek")
+assert((await rf.tell()) == 0, "async tell")
+allText = await rf.readAll()
+assert(contains(allText, "line-1") and contains(allText, "line-2"), "async readAll")
+await rf.close()
+
+File.remove(tempPath)
+
+// 3. awaitTimeout success
+fastFut = spawn(|| {
+    wait(15)
+    give 77
+})
+assert(awaitTimeout(fastFut, 1000) == 77, "awaitTimeout resolves fast future")
+
+// 4. awaitTimeout expiration -> TimeoutError
+slowFut = spawn(|| {
+    wait(300)
+    give 99
+})
+timedOut = false
+try {
+    awaitTimeout(slowFut, 20)
+} catch (TimeoutError e) {
+    timedOut = true
+}
+assert(timedOut, "awaitTimeout throws TimeoutError on deadline")
+await slowFut
+
+// 5. race() returns first settled future
+r1 = spawn(|| {
+    wait(150)
+    give "slow"
+})
+r2 = spawn(|| {
+    wait(10)
+    give "fast"
+})
+winner = race([r1, r2])
+assert(winner == "fast", "race returns fastest future")
+await r1
+
+out "PASS: async File class and future combinators"

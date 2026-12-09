@@ -1,0 +1,79 @@
+use "net"
+
+out "=== Testing Native TCP, UDP, WS Key, and lib/net ==="
+
+// 1. Native TCP echo test
+lst = await tcp_listen("127.0.0.1", 0)
+assert(lst.isListening() == true, "listener should be listening")
+p = lst.port()
+assert(p > 0, "ephemeral port should be > 0")
+
+acceptFut = lst.accept()
+client = await tcp_connect("127.0.0.1", p)
+serverConn = await acceptFut
+
+assert(client.isOpen() == true, "client socket open")
+assert(serverConn.isOpen() == true, "server socket open")
+
+await client.write("hello-tcp")
+got = await serverConn.read()
+assert(got == "hello-tcp", "server should receive hello-tcp")
+
+await serverConn.write("ack-tcp")
+reply = await client.read()
+assert(reply == "ack-tcp", "client should receive ack-tcp")
+
+client.close()
+serverConn.close()
+lst.close()
+out "PASS: Native TCP listen/connect/read/write"
+
+// 2. Native UDP datagram test
+u1 = await udp_bind("127.0.0.1", 0)
+u2 = await udp_bind("127.0.0.1", 0)
+assert(u1.port() > 0 and u2.port() > 0, "UDP ports bound")
+
+await u1.send("127.0.0.1", u2.port(), "ping-udp")
+pkt = await u2.recv()
+assert(pkt["data"] == "ping-udp", "UDP payload mismatch")
+assert(pkt["port"] == u1.port(), "UDP sender port mismatch")
+
+u1.close()
+u2.close()
+out "PASS: Native UDP bind/send/recv"
+
+// 3. RFC 6455 Sec-WebSocket-Accept test vector
+acceptKey = ws_accept_key("dGhlIHNhbXBsZSBub25jZQ==")
+assert(acceptKey == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", "RFC 6455 ws_accept_key mismatch: " + acceptKey)
+out "PASS: ws_accept_key RFC 6455 vector"
+
+// 4. lib/net TcpServer + TcpClient JSON framing
+srv = TcpServer.listen("127.0.0.1", 0)
+srvAccept = srv.acceptFuture()
+cli = TcpClient.connect("127.0.0.1", srv.port(), 5000)
+peer = TcpConnection(await srvAccept)
+
+cli.sendJson({ "cmd": "ping", "id": 42 })
+reqObj = peer.recvJson(5000)
+assert(reqObj["cmd"] == "ping" and reqObj["id"] == 42, "lib/net JSON framing mismatch: " + str(reqObj))
+
+peer.sendJson({ "ok": true })
+respObj = cli.recvJson(5000)
+assert(respObj["ok"] == true, "lib/net JSON reply mismatch")
+
+cli.close()
+peer.close()
+srv.close()
+out "PASS: lib/net TcpServer/TcpClient JSON framing"
+
+// 5. lib/net UdpEndpoint JSON test
+ue1 = UdpEndpoint.bind("127.0.0.1", 0)
+ue2 = UdpEndpoint.bind("127.0.0.1", 0)
+ue1.sendJson("127.0.0.1", ue2.port(), { "hello": "udp" })
+upkt = ue2.recvJson(5000)
+assert(upkt["json"]["hello"] == "udp", "lib/net UdpEndpoint JSON mismatch")
+ue1.close()
+ue2.close()
+out "PASS: lib/net UdpEndpoint JSON"
+
+out "=== All net_01_tcp_udp tests passed ==="

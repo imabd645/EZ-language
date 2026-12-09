@@ -1,0 +1,64 @@
+use "net"
+
+out "=== Testing Streaming fetch() to File & downloadToFile ==="
+
+payload = repeatStr("EZ-STREAM-DATA-", 1000) // 15,000 bytes
+outPath1 = "Test/HandwrittenTests/_tmp_stream1.bin"
+outPath2 = "Test/HandwrittenTests/_tmp_stream2.bin"
+
+lst = await tcp_listen("127.0.0.1", 0)
+port = lst.port()
+
+// Test 1: fetch() streaming to string path with onProgress
+progressCalls = 0
+lastLoaded = 0
+task onProg(p) {
+    progressCalls = progressCalls + 1
+    lastLoaded = p["loaded"]
+}
+acceptFut1 = lst.accept()
+fetchFut1 = fetch("http://127.0.0.1:" + str(port) + "/file1.bin", {
+    "outFile": outPath1,
+    "onProgress": onProg
+})
+
+conn1 = await acceptFut1
+_req1 = await conn1.read()
+httpResp = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + str(len(payload)) + "\r\nConnection: close\r\n\r\n" + payload
+await conn1.write(httpResp)
+conn1.close()
+
+res1 = await fetchFut1
+assert(res1["status"] == 200, "expected status 200")
+assert(res1["bytesWritten"] == len(payload), "bytesWritten mismatch")
+assert(progressCalls > 0, "expected onProgress to be called")
+assert(lastLoaded == len(payload), "lastLoaded mismatch")
+
+disk1 = readFile(outPath1)
+assert(disk1 == payload, "streamed file 1 content mismatch")
+out "PASS: fetch() streaming to path + onProgress"
+
+// Test 2: fetch() streaming into open async File
+f2 = File(outPath2, "wb", true)
+acceptFut2 = lst.accept()
+fetchFut2 = fetch("http://127.0.0.1:" + str(port) + "/file2.bin", { "outFile": f2 })
+
+conn2 = await acceptFut2
+_req2 = await conn2.read()
+await conn2.write(httpResp)
+conn2.close()
+
+res2 = await fetchFut2
+await f2.close()
+assert(res2["status"] == 200, "expected status 200 for File stream")
+assert(res2["bytesWritten"] == len(payload), "bytesWritten mismatch for File stream")
+
+disk2 = readFile(outPath2)
+assert(disk2 == payload, "streamed file 2 content mismatch")
+out "PASS: fetch() streaming into File(..., 'wb', true)"
+
+lst.close()
+File.remove(outPath1)
+File.remove(outPath2)
+
+out "=== All net_02_fetch_stream tests passed ==="

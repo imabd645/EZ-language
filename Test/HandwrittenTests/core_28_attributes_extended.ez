@@ -1,0 +1,49 @@
+out "=== Extended declaration attributes ==="
+
+@experimental("API may change in 6.0")
+@since("5.5.1")
+task previewFeature(x) {
+    give x * 2
+}
+
+assert(previewFeature(21) == 42, "@experimental and @since task remains callable")
+assert(previewFeature(5) == 10, "@experimental warns once")
+
+@nodiscard("Keep the computed checksum")
+task computeChecksum(n) {
+    give n + 100
+}
+
+// Assigning result satisfies @nodiscard
+checksum = computeChecksum(5)
+assert(checksum == 105, "@nodiscard task returns value cleanly")
+
+@throws("ValueError")
+task riskyDivide(a, b) {
+    when b == 0 {
+        throw ValueError("division by zero")
+    }
+    give a / b
+}
+
+try {
+    res = riskyDivide(10, 2)
+    assert(res == 5, "@throws task succeeds inside try")
+} catch e {
+    assert(false, "Should not throw for non-zero divisor")
+}
+
+// Verify @removed raises a runtime error when invoked via eval(--no-typecheck runtime path)
+removedBlocked = false
+try {
+    eval("""
+        @removed("Use modernApi() instead")
+        task oldApi() { give 1 }
+        oldApi()
+    """)
+} catch e {
+    removedBlocked = true
+}
+assert(removedBlocked, "@removed task throws when called")
+
+out "PASS: extended declaration attributes"

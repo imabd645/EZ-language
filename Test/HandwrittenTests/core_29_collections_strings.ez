@@ -1,0 +1,43 @@
+out "=== Collection and string ergonomics ==="
+
+// Dict helpers: entries, merge
+d1 = {"a": 1, "b": 2}
+d2 = {"b": 20, "c": 30}
+merged = merge(d1, d2)
+assert(merged["a"] == 1 and merged["b"] == 20 and merged["c"] == 30, "merge overrides duplicate keys")
+assert(d1["b"] == 2, "merge does not mutate input dict")
+
+ents = entries({"x": 10})
+assert(len(ents) == 1 and ents[0][0] == "x" and ents[0][1] == 10, "entries returns [key, value] pairs")
+
+// Array helpers: enumerate, zip, flat, unique
+enumArr = enumerate(["alpha", "beta"])
+assert(len(enumArr) == 2 and enumArr[0][0] == 0 and enumArr[0][1] == "alpha", "enumerate index 0")
+assert(enumArr[1][0] == 1 and enumArr[1][1] == "beta", "enumerate index 1")
+
+zipped = zip([1, 2, 3], ["x", "y"])
+assert(len(zipped) == 2 and zipped[0][0] == 1 and zipped[1][1] == "y", "zip stops at shorter array")
+
+assert(len(flat([[1, 2], [3, [4]]])) == 4, "flat default depth 1")
+deep = flat([[1, 2], [3, [4]]], 2)
+assert(len(deep) == 4 and deep[3] == 4, "flat depth 2")
+
+uniq = unique([1, 2, 1, "a", 2, "a", 3])
+assert(len(uniq) == 4 and uniq[0] == 1 and uniq[2] == "a" and uniq[3] == 3, "unique preserves first-seen order")
+
+// String helpers: padStart, padEnd, repeatStr
+assert(padStart("42", 5, "0") == "00042", "padStart basic")
+assert(padStart("hello", 3, "0") == "hello", "padStart no-op when already long enough")
+assert(padEnd("EZ", 5, ".") == "EZ...", "padEnd basic")
+assert(repeatStr("ab", 3) == "ababab", "repeatStr basic")
+assert(repeatStr("x", 0) == "", "repeatStr zero")
+
+negThrew = false
+try {
+    repeatStr("x", -1)
+} catch e {
+    negThrew = true
+}
+assert(negThrew, "repeatStr negative throws ValueError")
+
+out "PASS: collection and string helpers"

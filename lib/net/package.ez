@@ -19,4 +19,8 @@
   ],
   "repository": "https://github.com/imabd645/EZ",
   "dependencies": {}
+,
+  "dependencies": {
+    "net": "^1.0.1"
+  }
 }

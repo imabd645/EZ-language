@@ -1,0 +1,81 @@
+use "net"
+
+HOST = "127.0.0.1"
+PORT = 9090
+
+lst = await tcp_listen(HOST, PORT)
+out "Multi-client chat server listening on " + lst.host() + ":" + str(lst.port())
+out "Waiting for clients..."
+
+clients = []      // list of TcpSocket
+clientBufs = []   // per-client line buffer
+readFuts = []     // per-client pending read() Future
+acceptFut = lst.accept()
+
+while lst.isListening() {
+    futs = [acceptFut]
+    get rf in readFuts {
+        push(futs, rf)
+    }
+
+    idx = await net_select(futs)
+
+    when idx == 0 {
+        conn = await acceptFut
+        peer = conn.remoteAddress()
+        out "Client connected: " + peer["host"] + ":" + str(peer["port"])
+        push(clients, conn)
+        push(clientBufs, "")
+        push(readFuts, conn.read())
+        acceptFut = lst.accept()
+    } other {
+        ci = idx - 1
+        conn = clients[ci]
+        chunk = await readFuts[ci]
+
+        when chunk == "" {
+            out "Client disconnected."
+            conn.close()
+            remove(clients, ci)
+            remove(clientBufs, ci)
+            remove(readFuts, ci)
+        } other {
+            buf = clientBufs[ci] + chunk
+            closed = false
+            while indexOf(buf, "\n") >= 0 and not closed {
+                nl = indexOf(buf, "\n")
+                line = trim(substr(buf, 0, nl))
+                restStart = nl + 1
+                buf = substr(buf, restStart, len(buf) - restStart)
+
+                when line == "quit" {
+                    when conn.isOpen() { conn.write("hello goodbye!\n") }
+                    out "Client quit."
+                    conn.close()
+                    remove(clients, ci)
+                    remove(clientBufs, ci)
+                    remove(readFuts, ci)
+                    closed = true
+                } other {
+                    when line != "" {
+                        out "Client[" + str(ci) + "] said: " + line
+                        when conn.isOpen() {
+                            conn.write("hello " + line + "\n")
+                        } other {
+                            out "Client " + str(ci) + " closed."
+                            conn.close()
+                            remove(clients, ci)
+                            remove(clientBufs, ci)
+                            remove(readFuts, ci)
+                            closed = true
+                        }
+                    }
+                }
+            }
+            when not closed {
+                clientBufs[ci] = buf
+                readFuts[ci] = conn.read()
+            }
+        }
+    }
+}

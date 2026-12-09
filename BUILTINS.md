@@ -4340,6 +4340,18 @@ ws.close()
 
 ---
 
+### net_select
+
+**Signature**: `net_select(futures: array<future>) -> future<int>`
+
+**Return**: Future resolving to the index (`0..len-1`) of the first Future in `futures` that becomes ready, without blocking the event loop.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/net/Sockets.cpp`
+
+---
+
 ### TcpListener Methods
 
 - `accept() -> future<TcpSocket>`

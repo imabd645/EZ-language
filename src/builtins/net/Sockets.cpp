@@ -6,6 +6,7 @@
 #include "eventloop/EventLoop.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -2801,5 +2802,46 @@ void registerSocketBuiltins(RuntimeContext& interp) {
                 return Value();
             }
             return Value(computeWsAcceptKey(args[0].asString()));
+        }));
+
+    interp.defineGlobal("net_select", Value::makeNativeFunction("net_select", 1,
+        [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+            if (!args[0].isArray()) {
+                interp.throwException("TypeError", "net_select(futures) expects an Array of Futures", 0, "");
+                return Value();
+            }
+            const auto elems = args[0].asArrayPtr()->getElementsCopy();
+            if (elems.empty()) {
+                interp.throwException("ValueError", "net_select(futures) expects a non-empty Array", 0, "");
+                return Value();
+            }
+            std::vector<std::shared_ptr<EZFuture>> futs;
+            futs.reserve(elems.size());
+            for (size_t i = 0; i < elems.size(); ++i) {
+                if (!elems[i].isFuture()) {
+                    interp.throwException("TypeError", "net_select() elements must all be Futures", 0, "");
+                    return Value();
+                }
+                auto f = elems[i].asFuture();
+                if (f->isReady()) {
+                    auto resFut = std::make_shared<EZFuture>();
+                    resFut->set(Value(static_cast<double>(i)));
+                    return Value::makeFuture(resFut);
+                }
+                futs.push_back(std::move(f));
+            }
+
+            auto resFut = std::make_shared<EZFuture>();
+            auto won = std::make_shared<std::atomic<bool>>(false);
+            EventLoop::instance().retain();
+            for (size_t i = 0; i < futs.size(); ++i) {
+                futs[i]->then([resFut, won, i]() {
+                    if (!won->exchange(true)) {
+                        resFut->set(Value(static_cast<double>(i)));
+                        EventLoop::instance().release();
+                    }
+                });
+            }
+            return Value::makeFuture(resFut);
         }));
 }

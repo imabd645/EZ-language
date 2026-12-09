@@ -463,8 +463,7 @@ void registerConcurrencyBuiltins(RuntimeContext& interp) {
             return Value::makeArray(results);
         }));
 
-    interp.defineGlobal("awaitAny", Value::makeNativeFunction("awaitAny", 1, 
-        [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+    auto awaitAnyFn = [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!args[0].isArray()) { interp.runtimeError("awaitAny() expects array of futures", 0, ""); return Value(); }
             auto& arr = args[0].asArray();
             if (arr.empty()) { interp.runtimeError("awaitAny() cannot accept empty array", 0, ""); return Value(); }
@@ -505,6 +504,54 @@ void registerConcurrencyBuiltins(RuntimeContext& interp) {
 
             interp.runtimeError("awaitAny() failed to wait", 0, "");
             return Value();
+        };
+
+    interp.defineGlobal("awaitAny", Value::makeNativeFunction("awaitAny", 1, awaitAnyFn));
+    interp.defineGlobal("race", Value::makeNativeFunction("race", 1, awaitAnyFn));
+
+    interp.defineGlobal("awaitTimeout", Value::makeNativeFunction("awaitTimeout", 2,
+        [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+            if (!args[0].isFuture() || !args[1].isNumber()) {
+                interp.runtimeError("awaitTimeout() expects (future, ms)", 0, "");
+                return Value();
+            }
+            auto fut = args[0].asFuture();
+            long long ms = args[1].asInteger();
+            if (ms < 0) ms = 0;
+
+            if (!fut->isReady()) {
+                auto mtx = std::make_shared<std::mutex>();
+                auto cv = std::make_shared<std::condition_variable>();
+                auto ready = std::make_shared<bool>(false);
+
+                fut->then([mtx, cv, ready]() {
+                    {
+                        std::lock_guard<std::mutex> lk(*mtx);
+                        *ready = true;
+                    }
+                    cv->notify_all();
+                });
+
+                bool completed = false;
+                {
+                    GCSafeRegion safe;
+                    std::unique_lock<std::mutex> lk(*mtx);
+                    completed = cv->wait_for(lk, std::chrono::milliseconds(ms), [&ready, &fut]() {
+                        return *ready || fut->isReady();
+                    });
+                }
+                if (!completed && !fut->isReady()) {
+                    interp.throwException("TimeoutError",
+                        "awaitTimeout() timed out after " + std::to_string(ms) + "ms", 0, "");
+                    return Value();
+                }
+            }
+
+            if (fut->isError()) {
+                interp.throwException("Exception", fut->getError());
+                return Value();
+            }
+            return fut->get();
         }));
 }
 

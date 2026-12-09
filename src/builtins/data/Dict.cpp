@@ -53,4 +53,31 @@ void registerDictBuiltins(RuntimeContext& interp) {
                 return args[0];
             }));
 
+    interp.defineGlobal("entries", Value::makeNativeFunction("entries", 1,
+            [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+                if (!args[0].isDictionary()) { interp.runtimeError("entries() expects dictionary as first argument", 0, ""); return Value(); }
+                auto dictPtr = args[0].asDictionaryPtr();
+                std::vector<Value> pairs;
+                for (const auto& kv : dictPtr->getMapCopy()) {
+                    pairs.push_back(Value::makeArray({Value(kv.first), kv.second}));
+                }
+                return Value::makeArray(pairs);
+            }));
+
+    interp.defineGlobal("merge", Value::makeNativeFunction("merge", 2,
+            [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+                if (!args[0].isDictionary() || !args[1].isDictionary()) {
+                    interp.runtimeError("merge() expects two dictionaries", 0, "");
+                    return Value();
+                }
+                auto d1 = args[0].asDictionaryPtr()->getMapCopy();
+                auto d2 = args[1].asDictionaryPtr()->getMapCopy();
+                Value out = Value::makeDictionary();
+                out.asDictionaryPtr()->modifyMap([&](auto& m) {
+                    for (const auto& kv : d1) m[kv.first] = kv.second;
+                    for (const auto& kv : d2) m[kv.first] = kv.second;
+                });
+                return out;
+            }));
+
 }

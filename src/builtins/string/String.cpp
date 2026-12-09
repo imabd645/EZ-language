@@ -217,4 +217,63 @@ void registerStringBuiltins(RuntimeContext& interp) {
                 return Value(s.substr(byteStart, byteEnd - byteStart));
             }));
 
+    auto padHelper = [](const std::string& s, size_t targetLen, const std::string& padStr, bool atStart) -> std::string {
+        size_t curLen = ez_utf8::lengthChars(s);
+        if (curLen >= targetLen || padStr.empty()) return s;
+        size_t needed = targetLen - curLen;
+        size_t padChars = ez_utf8::lengthChars(padStr);
+        std::string padding;
+        while (ez_utf8::lengthChars(padding) + padChars <= needed) {
+            padding += padStr;
+        }
+        size_t rem = needed - ez_utf8::lengthChars(padding);
+        if (rem > 0) {
+            size_t cutByte = ez_utf8::charOffsetToByteOffset(padStr, rem);
+            padding += padStr.substr(0, cutByte);
+        }
+        return atStart ? (padding + s) : (s + padding);
+    };
+
+    interp.defineGlobal("padStart", Value::makeNativeFunction("padStart", -1,
+            [padHelper](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+                if (args.size() < 2 || args.size() > 3 || !args[0].isString() || !args[1].isNumber()) {
+                    interp.runtimeError("padStart() expects (str, targetLength[, padString])", 0, "");
+                    return Value();
+                }
+                int target = static_cast<int>(args[1].asNumber());
+                if (target <= 0) return args[0];
+                std::string pad = (args.size() == 3) ? args[2].toString() : " ";
+                return Value(padHelper(args[0].asString(), static_cast<size_t>(target), pad, true));
+            }));
+
+    interp.defineGlobal("padEnd", Value::makeNativeFunction("padEnd", -1,
+            [padHelper](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+                if (args.size() < 2 || args.size() > 3 || !args[0].isString() || !args[1].isNumber()) {
+                    interp.runtimeError("padEnd() expects (str, targetLength[, padString])", 0, "");
+                    return Value();
+                }
+                int target = static_cast<int>(args[1].asNumber());
+                if (target <= 0) return args[0];
+                std::string pad = (args.size() == 3) ? args[2].toString() : " ";
+                return Value(padHelper(args[0].asString(), static_cast<size_t>(target), pad, false));
+            }));
+
+    interp.defineGlobal("repeatStr", Value::makeNativeFunction("repeatStr", 2,
+            [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+                if (!args[0].isString() || !args[1].isNumber()) {
+                    interp.runtimeError("repeatStr() expects (str, count)", 0, "");
+                    return Value();
+                }
+                long long count = args[1].asInteger();
+                if (count < 0) {
+                    interp.throwException("ValueError", "repeatStr() count must be non-negative", 0, "");
+                    return Value();
+                }
+                const std::string& s = args[0].asString();
+                std::string out;
+                out.reserve(s.size() * static_cast<size_t>(count));
+                for (long long i = 0; i < count; ++i) out += s;
+                return Value(out);
+            }));
+
 }

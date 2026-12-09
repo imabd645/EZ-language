@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <functional>
 #include <sstream>
 
 void registerArrayBuiltins(RuntimeContext& interp) {
@@ -245,6 +246,75 @@ void registerArrayBuiltins(RuntimeContext& interp) {
                     return a.toString() < b.toString();
                 });
                 return Value::makeArrayCopy(arr);
+            }));
+
+    interp.defineGlobal("enumerate", Value::makeNativeFunction("enumerate", 1,
+            [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+                if (!args[0].isArray()) { interp.runtimeError("enumerate() expects array", 0, ""); return Value(); }
+                auto elems = args[0].asArray().getElementsCopy();
+                std::vector<Value> out;
+                out.reserve(elems.size());
+                for (size_t i = 0; i < elems.size(); ++i) {
+                    out.push_back(Value::makeArray({Value(static_cast<long long>(i)), elems[i]}));
+                }
+                return Value::makeArray(out);
+            }));
+
+    interp.defineGlobal("zip", Value::makeNativeFunction("zip", 2,
+            [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+                if (!args[0].isArray() || !args[1].isArray()) {
+                    interp.runtimeError("zip() expects two arrays", 0, "");
+                    return Value();
+                }
+                auto a = args[0].asArray().getElementsCopy();
+                auto b = args[1].asArray().getElementsCopy();
+                size_t n = std::min(a.size(), b.size());
+                std::vector<Value> out;
+                out.reserve(n);
+                for (size_t i = 0; i < n; ++i) {
+                    out.push_back(Value::makeArray({a[i], b[i]}));
+                }
+                return Value::makeArray(out);
+            }));
+
+    interp.defineGlobal("flat", Value::makeNativeFunction("flat", -1,
+            [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+                if (args.empty() || args.size() > 2 || !args[0].isArray()) {
+                    interp.runtimeError("flat() expects (array[, depth])", 0, "");
+                    return Value();
+                }
+                int depth = 1;
+                if (args.size() == 2) {
+                    if (!args[1].isNumber()) { interp.runtimeError("flat() depth must be a number", 0, ""); return Value(); }
+                    depth = std::max(0, static_cast<int>(args[1].asNumber()));
+                }
+                std::vector<Value> out;
+                std::function<void(const std::vector<Value>&, int)> flatten = [&](const std::vector<Value>& items, int d) {
+                    for (const auto& item : items) {
+                        if (d > 0 && item.isArray()) {
+                            flatten(item.asArray().getElementsCopy(), d - 1);
+                        } else {
+                            out.push_back(item);
+                        }
+                    }
+                };
+                flatten(args[0].asArray().getElementsCopy(), depth);
+                return Value::makeArray(out);
+            }));
+
+    interp.defineGlobal("unique", Value::makeNativeFunction("unique", 1,
+            [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+                if (!args[0].isArray()) { interp.runtimeError("unique() expects array", 0, ""); return Value(); }
+                auto elems = args[0].asArray().getElementsCopy();
+                std::vector<Value> out;
+                for (const auto& elem : elems) {
+                    bool seen = false;
+                    for (const auto& existing : out) {
+                        if (existing.equals(elem)) { seen = true; break; }
+                    }
+                    if (!seen) out.push_back(elem);
+                }
+                return Value::makeArray(out);
             }));
 
 }

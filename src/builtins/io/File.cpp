@@ -1,6 +1,7 @@
 #include "runtime/objects/EZObjects.h"
 #include "builtins/Builtins.h"
 #include "runtime/RuntimeContext.h"
+#include "runtime/EZFuture.h"
 #include "runtime/Utf8.h"
 #include "eventloop/EventLoop.h"
 #include "gc/CycleCollector.h"
@@ -18,6 +19,7 @@ static std::mutex g_fileMtx;
 
 struct FileStreamEntry {
     std::shared_ptr<std::fstream> stream;
+    std::shared_ptr<std::mutex>   ioMutex;
     std::weak_ptr<EZInstance>     owner;   // expires when the File is collected
 };
 static std::unordered_map<EZInstance*, FileStreamEntry> g_fileStreams;
@@ -37,10 +39,11 @@ static void storeStream(const std::shared_ptr<EZInstance>& inst,
     // Reap first: this also removes any stale entry sitting on a recycled
     // address, so the insert below cannot inherit a dead file's stream.
     reapDeadStreams_locked();
-    g_fileStreams[inst.get()] = FileStreamEntry{ std::move(fs), inst };
+    g_fileStreams[inst.get()] = FileStreamEntry{ std::move(fs), std::make_shared<std::mutex>(), inst };
 }
 
-static std::shared_ptr<std::fstream> getStream(EZInstance* inst) {
+static std::shared_ptr<std::fstream> getStream(EZInstance* inst,
+                                               std::shared_ptr<std::mutex>* outMtx = nullptr) {
     std::lock_guard<std::mutex> lk(g_fileMtx);
     auto it = g_fileStreams.find(inst);
     if (it == g_fileStreams.end()) return nullptr;
@@ -50,7 +53,66 @@ static std::shared_ptr<std::fstream> getStream(EZInstance* inst) {
         g_fileStreams.erase(it);
         return nullptr;
     }
+    if (outMtx) *outMtx = it->second.ioMutex;
     return it->second.stream;
+}
+
+static bool isFileAsync(const std::shared_ptr<EZInstance>& inst) {
+    Value v = inst->getProperty("_async");
+    return v.isBool() && v.asBool();
+}
+
+static Value runFileAsync(std::shared_ptr<std::fstream> fs,
+                          std::shared_ptr<std::mutex> ioMutex,
+                          std::function<Value(std::fstream&)> workFn) {
+    auto fut = std::make_shared<EZFuture>();
+    EventLoop::instance().retain();
+
+    struct FileWork {
+        uv_work_t req;
+        std::shared_ptr<std::fstream> fs;
+        std::shared_ptr<std::mutex> ioMutex;
+        std::function<Value(std::fstream&)> workFn;
+        std::shared_ptr<EZFuture> fut;
+        Value result;
+        std::string error;
+    };
+    auto* work = new FileWork();
+    work->req.data = work;
+    work->fs = std::move(fs);
+    work->ioMutex = std::move(ioMutex);
+    work->workFn = std::move(workFn);
+    work->fut = fut;
+
+    EventLoop::instance().pushTask([work]() {
+        uv_queue_work(
+            EventLoop::instance().getLoop(),
+            &work->req,
+            [](uv_work_t* req) {
+                auto* w = static_cast<FileWork*>(req->data);
+                try {
+                    std::lock_guard<std::mutex> lk(*w->ioMutex);
+                    w->result = w->workFn(*w->fs);
+                } catch (const std::exception& e) {
+                    w->error = e.what();
+                } catch (...) {
+                    w->error = "Unknown async File error";
+                }
+            },
+            [](uv_work_t* req, int status) {
+                auto* w = static_cast<FileWork*>(req->data);
+                if (status < 0) {
+                    w->fut->setError("File async libuv error");
+                } else if (!w->error.empty()) {
+                    w->fut->setError(w->error);
+                } else {
+                    w->fut->set(w->result);
+                }
+                EventLoop::instance().release();
+                delete w;
+            });
+    });
+    return Value::makeFuture(fut);
 }
 
 static void removeStream(EZInstance* inst) {
@@ -72,12 +134,17 @@ void registerFileBuiltins(RuntimeContext& interp) {
 auto fileClass = std::make_shared<EZClass>("File");
     CycleCollector::instance().track(fileClass, ValueType::CLASS);
 
-    // File.init(path, mode)
+    // File.init(path, mode[, async])
     // mode: "r" = read, "w" = write, "a" = append
     //       "rb"/"wb"/"ab" = binary variants
-    fileClass->setMethod("init", Value::makeNativeFunction("init", 2,
+    // async: optional bool (default false); when true, I/O methods return Futures
+    fileClass->setMethod("init", Value::makeNativeFunction("init", -1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
+            if (args.size() < 3 || args.size() > 4) {
+                interp.throwException("TypeError", "File() expects 2 or 3 arguments (path, mode[, async])", 0, "");
+                return Value();
+            }
             if (!args[1].isString()) {
                 interp.throwException("TypeError", "File() expects string path as first argument", 0, "");
                 return Value();
@@ -85,6 +152,14 @@ auto fileClass = std::make_shared<EZClass>("File");
             if (!args[2].isString()) {
                 interp.throwException("TypeError", "File() expects string mode as second argument", 0, "");
                 return Value();
+            }
+            bool isAsync = false;
+            if (args.size() == 4) {
+                if (!args[3].isBool()) {
+                    interp.throwException("TypeError", "File() expects boolean async flag as third argument", 0, "");
+                    return Value();
+                }
+                isAsync = args[3].asBool();
             }
 
             std::string path = args[1].asString();
@@ -131,29 +206,32 @@ auto fileClass = std::make_shared<EZClass>("File");
             instance->setProperty("_path", Value(path));
             instance->setProperty("_mode", Value(mode));
             instance->setProperty("_open", Value(true));
+            instance->setProperty("_async", Value(isAsync));
             return args[0];
         }));
 
-    // File.readLine() -> string | nil
+    // File.readLine() -> string | nil (or Future in async mode)
     // Reads one line (without trailing newline).  Returns nil at EOF.
     fileClass->setMethod("readLine", Value::makeNativeFunction("readLine", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            auto fs = getStream(instance.get());
+            std::shared_ptr<std::mutex> ioMtx;
+            auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "readLine() called on a closed File", 0, "");
                 return Value();
             }
-            // Was missing entirely: fstream is opened with std::ios::out
-            // only for a write-mode File, so a read attempt just fails
-            // silently at the stream level (failbit set, no exception) --
-            // std::getline() then behaves exactly like a normal EOF, so
-            // readLine() returned nil ("no more lines") instead of erroring,
-            // indistinguishable from successfully reading an empty file.
             std::string mode = instance->getProperty("_mode").toString();
             if (mode == "w" || mode == "wb" || mode == "a" || mode == "ab") {
                 interp.throwException("ValueError", "readLine() called on a File opened in mode '" + mode + "' (not open for reading)", 0, "");
                 return Value();
+            }
+            if (isFileAsync(instance)) {
+                return runFileAsync(fs, ioMtx, [](std::fstream& s) -> Value {
+                    std::string line;
+                    if (std::getline(s, line)) return Value(line);
+                    return Value();
+                });
             }
             std::string line;
             if (std::getline(*fs, line)) {
@@ -162,12 +240,13 @@ auto fileClass = std::make_shared<EZClass>("File");
             return Value(); // nil at EOF
         }));
 
-    // File.read(n) -> string
+    // File.read(n) -> string (or Future in async mode)
     // Reads up to n bytes.  Returns empty string at EOF.
     fileClass->setMethod("read", Value::makeNativeFunction("read", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            auto fs = getStream(instance.get());
+            std::shared_ptr<std::mutex> ioMtx;
+            auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "read() called on a closed File", 0, "");
                 return Value();
@@ -176,16 +255,21 @@ auto fileClass = std::make_shared<EZClass>("File");
                 interp.throwException("TypeError", "File.read() expects integer byte count", 0, "");
                 return Value();
             }
-            // See readLine() above: a write-mode fstream fails reads
-            // silently (failbit, not an exception), so this returned an
-            // empty string -- indistinguishable from "the file has no more
-            // bytes" -- instead of reporting that the File isn't readable.
             std::string mode = instance->getProperty("_mode").toString();
             if (mode == "w" || mode == "wb" || mode == "a" || mode == "ab") {
                 interp.throwException("ValueError", "read() called on a File opened in mode '" + mode + "' (not open for reading)", 0, "");
                 return Value();
             }
             size_t n = static_cast<size_t>(args[1].asNumber());
+            if (isFileAsync(instance)) {
+                return runFileAsync(fs, ioMtx, [n](std::fstream& s) -> Value {
+                    if (n == 0) return Value(std::string(""));
+                    std::string buf(n, '\0');
+                    s.read(&buf[0], n);
+                    buf.resize(static_cast<size_t>(s.gcount()));
+                    return Value(buf);
+                });
+            }
             if (n == 0) return Value(std::string(""));
 
             std::string buf(n, '\0');
@@ -195,32 +279,40 @@ auto fileClass = std::make_shared<EZClass>("File");
             return Value(buf);
         }));
 
-    // File.readAll() -> string
+    // File.readAll() -> string (or Future in async mode)
     // Reads the entire remaining content.  Use with caution on large files.
     fileClass->setMethod("readAll", Value::makeNativeFunction("readAll", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            auto fs = getStream(instance.get());
+            std::shared_ptr<std::mutex> ioMtx;
+            auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "readAll() called on a closed File", 0, "");
                 return Value();
             }
-            // See readLine() above for why this check is needed.
             std::string mode = instance->getProperty("_mode").toString();
             if (mode == "w" || mode == "wb" || mode == "a" || mode == "ab") {
                 interp.throwException("ValueError", "readAll() called on a File opened in mode '" + mode + "' (not open for reading)", 0, "");
                 return Value();
+            }
+            if (isFileAsync(instance)) {
+                return runFileAsync(fs, ioMtx, [](std::fstream& s) -> Value {
+                    std::stringstream ss;
+                    ss << s.rdbuf();
+                    return Value(ss.str());
+                });
             }
             std::stringstream ss;
             ss << fs->rdbuf();
             return Value(ss.str());
         }));
 
-    // File.write(data) -> true
+    // File.write(data) -> true (or Future in async mode)
     fileClass->setMethod("write", Value::makeNativeFunction("write", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            auto fs = getStream(instance.get());
+            std::shared_ptr<std::mutex> ioMtx;
+            auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "write() called on a closed File", 0, "");
                 return Value();
@@ -229,24 +321,28 @@ auto fileClass = std::make_shared<EZClass>("File");
                 interp.throwException("TypeError", "File.write() expects string data", 0, "");
                 return Value();
             }
-            // fstream opened with std::ios::in only (a read-mode File) sets
-            // failbit on a write attempt rather than throwing, and this
-            // never checked for it -- write() returned true (success) even
-            // though nothing was actually written.
             std::string mode = instance->getProperty("_mode").toString();
             if (mode == "r" || mode == "rb") {
                 interp.throwException("ValueError", "write() called on a File opened in mode '" + mode + "' (not open for writing)", 0, "");
                 return Value();
             }
-            *fs << args[1].asString();
+            std::string data = args[1].asString();
+            if (isFileAsync(instance)) {
+                return runFileAsync(fs, ioMtx, [data = std::move(data)](std::fstream& s) -> Value {
+                    s << data;
+                    return Value(true);
+                });
+            }
+            *fs << data;
             return Value(true);
         }));
 
-    // File.writeLine(data) -> true
+    // File.writeLine(data) -> true (or Future in async mode)
     fileClass->setMethod("writeLine", Value::makeNativeFunction("writeLine", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            auto fs = getStream(instance.get());
+            std::shared_ptr<std::mutex> ioMtx;
+            auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "writeLine() called on a closed File", 0, "");
                 return Value();
@@ -255,21 +351,28 @@ auto fileClass = std::make_shared<EZClass>("File");
                 interp.throwException("TypeError", "File.writeLine() expects string data", 0, "");
                 return Value();
             }
-            // See write() above for why this check is needed.
             std::string mode = instance->getProperty("_mode").toString();
             if (mode == "r" || mode == "rb") {
                 interp.throwException("ValueError", "writeLine() called on a File opened in mode '" + mode + "' (not open for writing)", 0, "");
                 return Value();
             }
-            *fs << args[1].asString() << "\n";
+            std::string data = args[1].asString();
+            if (isFileAsync(instance)) {
+                return runFileAsync(fs, ioMtx, [data = std::move(data)](std::fstream& s) -> Value {
+                    s << data << "\n";
+                    return Value(true);
+                });
+            }
+            *fs << data << "\n";
             return Value(true);
         }));
 
-    // File.seek(offset) -> true
+    // File.seek(offset) -> true (or Future in async mode)
     fileClass->setMethod("seek", Value::makeNativeFunction("seek", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            auto fs = getStream(instance.get());
+            std::shared_ptr<std::mutex> ioMtx;
+            auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "seek() called on a closed File", 0, "");
                 return Value();
@@ -279,20 +382,34 @@ auto fileClass = std::make_shared<EZClass>("File");
                 return Value();
             }
             auto offset = static_cast<std::streamoff>(args[1].asNumber());
+            if (isFileAsync(instance)) {
+                return runFileAsync(fs, ioMtx, [offset](std::fstream& s) -> Value {
+                    s.clear();
+                    s.seekg(offset, std::ios::beg);
+                    s.seekp(offset, std::ios::beg);
+                    return Value(true);
+                });
+            }
             fs->clear();
             fs->seekg(offset, std::ios::beg);
             fs->seekp(offset, std::ios::beg);
             return Value(true);
         }));
 
-    // File.tell() -> integer
+    // File.tell() -> integer (or Future in async mode)
     fileClass->setMethod("tell", Value::makeNativeFunction("tell", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            auto fs = getStream(instance.get());
+            std::shared_ptr<std::mutex> ioMtx;
+            auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "tell() called on a closed File", 0, "");
                 return Value();
+            }
+            if (isFileAsync(instance)) {
+                return runFileAsync(fs, ioMtx, [](std::fstream& s) -> Value {
+                    return Value(static_cast<long long>(s.tellg()));
+                });
             }
             return Value(static_cast<long long>(fs->tellg()));
         }));
@@ -309,7 +426,16 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("close", Value::makeNativeFunction("close", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            auto fs = getStream(instance.get());
+            std::shared_ptr<std::mutex> ioMtx;
+            auto fs = getStream(instance.get(), &ioMtx);
+            if (isFileAsync(instance) && fs) {
+                removeStream(instance.get());
+                instance->setProperty("_open", Value(false));
+                return runFileAsync(fs, ioMtx, [](std::fstream& s) -> Value {
+                    if (s.is_open()) s.close();
+                    return Value(true);
+                });
+            }
             if (fs && fs->is_open()) {
                 fs->close();
             }
@@ -329,44 +455,57 @@ auto fileClass = std::make_shared<EZClass>("File");
             return Value(fs->eof());
         }));
 
-    // File.flush() -> true
-    // Pushes buffered writes to the OS. Without this a long-lived writer (a log
-    // file, say) keeps its most recent lines in the C++ stream buffer, so they
-    // are missing from the file until it is closed -- and lost entirely if the
-    // process dies.
+    // File.flush() -> true (or Future in async mode)
     fileClass->setMethod("flush", Value::makeNativeFunction("flush", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            auto fs = getStream(instance.get());
+            std::shared_ptr<std::mutex> ioMtx;
+            auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "flush() called on a closed File", 0, "");
                 return Value();
+            }
+            if (isFileAsync(instance)) {
+                return runFileAsync(fs, ioMtx, [](std::fstream& s) -> Value {
+                    s.flush();
+                    return Value(true);
+                });
             }
             fs->flush();
             return Value(true);
         }));
 
-    // File.size() -> integer
-    // Size in bytes of the open file. The read/write positions are restored, so
-    // this is safe to call in the middle of writing (log rotation checks it on
-    // every line).
+    // File.size() -> integer (or Future in async mode)
     fileClass->setMethod("size", Value::makeNativeFunction("size", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            auto fs = getStream(instance.get());
+            std::shared_ptr<std::mutex> ioMtx;
+            auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "size() called on a closed File", 0, "");
                 return Value();
+            }
+            std::string filePath = instance->getProperty("_path").asString();
+            if (isFileAsync(instance)) {
+                return runFileAsync(fs, ioMtx, [filePath](std::fstream& s) -> Value {
+                    s.flush();
+                    std::error_code ec;
+                    auto sz = std::filesystem::file_size(std::filesystem::u8path(filePath), ec);
+                    if (ec) {
+                        throw std::runtime_error("Could not determine size of '" + filePath + "': " + ec.message());
+                    }
+                    return Value(static_cast<long long>(sz));
+                });
             }
             // Appending streams keep the put pointer at the end but the get
             // pointer at 0, so measure on disk rather than trusting either.
             fs->flush();
             std::error_code ec;
             auto sz = std::filesystem::file_size(
-                std::filesystem::u8path(instance->getProperty("_path").asString()), ec);
+                std::filesystem::u8path(filePath), ec);
             if (ec) {
                 interp.throwException("IOError",
-                    "Could not determine size of '" + instance->getProperty("_path").asString() +
+                    "Could not determine size of '" + filePath +
                     "': " + ec.message(), 0, "");
                 return Value();
             }

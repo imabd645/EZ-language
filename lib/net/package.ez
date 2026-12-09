@@ -1,0 +1,22 @@
+{
+  "name": "net",
+  "version": "1.0.1",
+  "description": "Production-grade async networking for EZ Language: libuv TCP servers & clients, UDP endpoints, RFC 6455 WebSockets (ws/wss), and streaming HTTP file downloads with progress callbacks.",
+  "author": "Abdullah Masood",
+  "main": "main.ez",
+  "license": "MIT",
+  "keywords": [
+    "net",
+    "tcp",
+    "udp",
+    "websocket",
+    "ws",
+    "wss",
+    "stream",
+    "download",
+    "async",
+    "socket"
+  ],
+  "repository": "https://github.com/imabd645/EZ",
+  "dependencies": {}
+}

@@ -1,0 +1,101 @@
+# ============================================================================
+# net/src/websocket.ez — RFC 6455 WebSocket Client & Server Upgrade Helper
+# ============================================================================
+
+use "net/src/errors.ez"
+
+export model WsClient {
+    init(rawWs) {
+        self._ws = rawWs
+    }
+
+    static task connect(url, options = nil) {
+        try {
+            when options != nil {
+                raw = await ws_connect(url, options)
+                give WsClient(raw)
+            }
+            raw = await ws_connect(url)
+            give WsClient(raw)
+        } catch (e) {
+            throw WebSocketError("WebSocket connect failed: " + str(e))
+        }
+    }
+
+    task isOpen() {
+        when self._ws == nil { give false }
+        give self._ws.isOpen()
+    }
+
+    task sendText(text) {
+        when not self.isOpen() {
+            throw WebSocketError("Cannot sendText on closed WebSocket")
+        }
+        give await self._ws.send(str(text))
+    }
+
+    task sendJson(obj) {
+        give self.sendText(to_json(obj))
+    }
+
+    task sendBytes(byteArr) {
+        when not self.isOpen() {
+            throw WebSocketError("Cannot sendBytes on closed WebSocket")
+        }
+        give await self._ws.sendBytes(byteArr)
+    }
+
+    task ping(data = "") {
+        when not self.isOpen() {
+            throw WebSocketError("Cannot ping on closed WebSocket")
+        }
+        give await self._ws.ping(data)
+    }
+
+    task recv(timeoutMs = 0) {
+        fut = self._ws.recv()
+        when timeoutMs > 0 {
+            give await awaitTimeout(fut, timeoutMs)
+        }
+        give await fut
+    }
+
+    task recvJson(timeoutMs = 0) {
+        msg = self.recv(timeoutMs)
+        when msg == nil { give nil }
+        give parse_json(msg["data"])
+    }
+
+    task close(code = 1000, reason = "") {
+        when self._ws != nil {
+            self._ws.close(code, reason)
+        }
+        give nil
+    }
+}
+
+export task upgradeWebSocket(tcpConn) {
+    rawHdrs = tcpConn.readLine("\r\n\r\n")
+    lines = split(rawHdrs, "\r\n")
+    secKey = ""
+    get line in lines {
+        colon = indexOf(line, ":")
+        when colon > 0 {
+            k = lower(trim(substr(line, 0, colon)))
+            v = trim(substr(line, colon + 1, len(line) - colon - 1))
+            when k == "sec-websocket-key" {
+                secKey = v
+            }
+        }
+    }
+    when secKey == "" {
+        throw WebSocketError("Missing Sec-WebSocket-Key in HTTP upgrade request", 1002)
+    }
+    accept = ws_accept_key(secKey)
+    resp = "HTTP/1.1 101 Switching Protocols\r\n"
+    resp = resp + "Upgrade: websocket\r\n"
+    resp = resp + "Connection: Upgrade\r\n"
+    resp = resp + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n"
+    tcpConn.write(resp)
+    give tcpConn
+}

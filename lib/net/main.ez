@@ -1,0 +1,57 @@
+# ============================================================================
+# net — Production-grade async networking library for EZ Language
+#
+#   use "net"
+#
+#   # TCP Server & Client
+#   srv = await TcpServer.listen("127.0.0.1", 8080)
+#   conn = await TcpClient.connect("127.0.0.1", 8080)
+#
+#   # UDP Endpoint
+#   udp = await UdpEndpoint.bind("127.0.0.1", 9000)
+#
+#   # WebSocket Client (ws:// and wss://)
+#   ws = await WsClient.connect("wss://echo.websocket.events")
+#
+#   # Streaming HTTP download to File or path
+#   info = await downloadToFile("https://example.com/big.bin", File("big.bin", "wb", true), {
+#       "onProgress": |p| => out str(p["loaded"]) + " bytes"
+#   })
+# ============================================================================
+
+use "src/errors.ez"
+use "src/tcp.ez"
+use "src/udp.ez"
+use "src/websocket.ez"
+use "src/http_stream.ez"
+
+export NetError
+export ConnectionError
+export NetTimeoutError
+export WebSocketError
+export StreamDownloadError
+
+export TcpConnection
+export TcpClient
+export TcpServer
+export UdpEndpoint
+export WsClient
+export upgradeWebSocket
+export streamFetch
+export downloadToFile
+
+export task connectTcp(host, port, timeoutMs = 10000) {
+    give TcpClient.connect(host, port, timeoutMs)
+}
+
+export task listenTcp(host = "127.0.0.1", port = 0) {
+    give TcpServer.listen(host, port)
+}
+
+export task bindUdp(host = "127.0.0.1", port = 0) {
+    give UdpEndpoint.bind(host, port)
+}
+
+export task connectWs(url, options = nil) {
+    give WsClient.connect(url, options)
+}

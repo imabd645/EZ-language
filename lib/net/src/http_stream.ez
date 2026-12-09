@@ -1,0 +1,45 @@
+# ============================================================================
+# net/src/http_stream.ez — Streaming HTTP downloads with progress callbacks
+# ============================================================================
+
+use "net/src/errors.ez"
+
+export task streamFetch(url, options = {}) {
+    opts = options
+    when opts == nil { opts = {} }
+    opts["meta"] = true
+
+    timeoutMs = 0
+    when has_key(opts, "timeoutMs") {
+        timeoutMs = opts["timeoutMs"]
+    }
+
+    fut = fetch(url, opts)
+    res = nil
+    when timeoutMs > 0 {
+        res = await awaitTimeout(fut, timeoutMs)
+    } other {
+        res = await fut
+    }
+
+    when typeOf(res) == "dict" and has_key(res, "error") {
+        throw StreamDownloadError(res["error"], url, 0)
+    }
+    give res
+}
+
+export task downloadToFile(url, pathOrFile, options = {}) {
+    opts = {}
+    when options != nil {
+        get k in keys(options) {
+            opts[k] = options[k]
+        }
+    }
+    opts["outFile"] = pathOrFile
+
+    res = streamFetch(url, opts)
+    when has_key(res, "status") and res["status"] >= 400 {
+        throw StreamDownloadError("HTTP " + str(res["status"]) + " downloading " + url, url, res["status"])
+    }
+    give res
+}

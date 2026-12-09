@@ -1,0 +1,44 @@
+# ============================================================================
+# net/src/errors.ez — Typed networking exception hierarchy
+# ============================================================================
+
+export model NetError {
+    init(message, kind = "NetError") {
+        self.message = message
+        self.kind = kind
+    }
+
+    task toString() {
+        give self.kind + ": " + self.message
+    }
+}
+
+export model ConnectionError extends NetError {
+    init(message, host = "", port = 0) {
+        super.init(message, "ConnectionError")
+        self.host = host
+        self.port = port
+    }
+}
+
+export model NetTimeoutError extends NetError {
+    init(message, timeoutMs = 0) {
+        super.init(message, "NetTimeoutError")
+        self.timeoutMs = timeoutMs
+    }
+}
+
+export model WebSocketError extends NetError {
+    init(message, code = 1006) {
+        super.init(message, "WebSocketError")
+        self.code = code
+    }
+}
+
+export model StreamDownloadError extends NetError {
+    init(message, url = "", status = 0) {
+        super.init(message, "StreamDownloadError")
+        self.url = url
+        self.status = status
+    }
+}

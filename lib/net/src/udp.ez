@@ -1,0 +1,63 @@
+# ============================================================================
+# net/src/udp.ez — Async UDP Endpoint over libuv
+# ============================================================================
+
+use "net/src/errors.ez"
+
+export model UdpEndpoint {
+    init(rawSocket) {
+        self._sock = rawSocket
+    }
+
+    static task bind(host = "127.0.0.1", port = 0) {
+        raw = await udp_bind(host, port)
+        give UdpEndpoint(raw)
+    }
+
+    task port() {
+        give self._sock.port()
+    }
+
+    task isOpen() {
+        give self._sock.isOpen()
+    }
+
+    task send(host, port, data) {
+        when not self.isOpen() {
+            throw ConnectionError("Cannot send on closed UdpEndpoint", host, port)
+        }
+        give await self._sock.send(host, port, data)
+    }
+
+    task sendJson(host, port, obj) {
+        give self.send(host, port, to_json(obj))
+    }
+
+    task recv(timeoutMs = 0) {
+        when not self.isOpen() {
+            throw ConnectionError("Cannot recv on closed UdpEndpoint")
+        }
+        fut = self._sock.recv()
+        when timeoutMs > 0 {
+            give await awaitTimeout(fut, timeoutMs)
+        }
+        give await fut
+    }
+
+    task recvJson(timeoutMs = 0) {
+        pkt = self.recv(timeoutMs)
+        when pkt == nil { give nil }
+        give {
+            "json": parse_json(pkt["data"]),
+            "host": pkt["host"],
+            "port": pkt["port"]
+        }
+    }
+
+    task close() {
+        when self._sock != nil {
+            self._sock.close()
+        }
+        give nil
+    }
+}

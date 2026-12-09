@@ -1,0 +1,198 @@
+# ============================================================================
+# net/src/tcp.ez — Async TCP Client, Connection, and Server over libuv
+# ============================================================================
+
+use "net/src/errors.ez"
+
+task _awaitOpt(fut, timeoutMs) {
+    give await fut
+}
+
+export model TcpConnection {
+    init(rawSocket) {
+        self._sock = rawSocket
+        self._buf = ""
+    }
+
+    task isOpen() {
+        when self._sock == nil { give false }
+        give self._sock.isOpen()
+    }
+
+    task isReadable() {
+        when self._sock == nil { give false }
+        give self._sock.isReadable()
+    }
+
+    task remoteAddress() {
+        when self._sock == nil { give { "host": "", "port": 0 } }
+        give self._sock.remoteAddress()
+    }
+
+    task localAddress() {
+        when self._sock == nil { give { "host": "", "port": 0 } }
+        give self._sock.localAddress()
+    }
+
+    task setNoDelay(enabled = true) {
+        when self._sock == nil { give false }
+        give self._sock.setNoDelay(enabled)
+    }
+
+    task read(maxBytes = 0, timeoutMs = 0) {
+        when len(self._buf) > 0 {
+            when maxBytes > 0 and len(self._buf) > maxBytes {
+                chunk = substr(self._buf, 0, maxBytes)
+                self._buf = substr(self._buf, maxBytes, len(self._buf) - maxBytes)
+                give chunk
+            }
+            chunk = self._buf
+            self._buf = ""
+            give chunk
+        }
+        when not self.isOpen() { give "" }
+        give _awaitOpt(self._sock.read(maxBytes), timeoutMs)
+    }
+
+    task readBytes(maxBytes = 0, timeoutMs = 0) {
+        when not self.isOpen() { give [] }
+        give _awaitOpt(self._sock.readBytes(maxBytes), timeoutMs)
+    }
+
+    task readBuffer(maxBytes = 0, timeoutMs = 0) {
+        when not self.isOpen() { give buffer(0) }
+        give _awaitOpt(self._sock.readBuffer(maxBytes), timeoutMs)
+    }
+
+    task readLine(delimiter = "\n", timeoutMs = 0, maxBytes = 1048576) {
+        while true {
+            idx = indexOf(self._buf, delimiter)
+            when idx >= 0 {
+                line = substr(self._buf, 0, idx)
+                restStart = idx + len(delimiter)
+                self._buf = substr(self._buf, restStart, len(self._buf) - restStart)
+                give line
+            }
+            when len(self._buf) >= maxBytes {
+                throw NetError("TcpConnection.readLine() exceeded maxBytes=" + str(maxBytes))
+            }
+            chunk = _awaitOpt(self._sock.read(), timeoutMs)
+            when chunk == "" {
+                line = self._buf
+                self._buf = ""
+                give line
+            }
+            self._buf = self._buf + chunk
+        }
+    }
+
+    task readExact(n, timeoutMs = 0) {
+        while len(self._buf) < n {
+            chunk = _awaitOpt(self._sock.read(), timeoutMs)
+            when chunk == "" {
+                result = self._buf
+                self._buf = ""
+                give result
+            }
+            self._buf = self._buf + chunk
+        }
+        result = substr(self._buf, 0, n)
+        self._buf = substr(self._buf, n, len(self._buf) - n)
+        give result
+    }
+
+    task write(data, timeoutMs = 0) {
+        when not self.isOpen() {
+            throw ConnectionError("Cannot write to closed TcpConnection")
+        }
+        give _awaitOpt(self._sock.write(data), timeoutMs)
+    }
+
+    task writeLine(line, delimiter = "\n", timeoutMs = 0) {
+        give self.write(str(line) + delimiter, timeoutMs)
+    }
+
+    task sendJson(obj, timeoutMs = 0) {
+        compact = replace(replace(to_json(obj), "\r", ""), "\n", " ")
+        payload = compact + "\n"
+        give self.write(payload, timeoutMs)
+    }
+
+    task recvJson(timeoutMs = 0) {
+        line = self.readLine("\n", timeoutMs)
+        when trim(line) == "" { give nil }
+        give parse_json(line)
+    }
+
+    task close() {
+        when self._sock != nil {
+            self._sock.close()
+        }
+        give nil
+    }
+}
+
+export model TcpClient {
+    static task connect(host, port, timeoutMs = 10000) {
+        try {
+            raw = _awaitOpt(tcp_connect(host, port, { "timeoutMs": timeoutMs }), timeoutMs)
+            give TcpConnection(raw)
+        } catch (e) {
+            throw ConnectionError("Failed to connect to " + host + ":" + str(port) + " — " + str(e), host, port)
+        }
+    }
+}
+
+export model TcpServer {
+    init(listener) {
+        self._listener = listener
+        self._running = true
+    }
+
+    static task listen(host = "127.0.0.1", port = 0) {
+        lst = await tcp_listen(host, port)
+        give TcpServer(lst)
+    }
+
+    task port() {
+        give self._listener.port()
+    }
+
+    task host() {
+        give self._listener.host()
+    }
+
+    task isListening() {
+        give self._listener.isListening()
+    }
+
+    task acceptFuture() {
+        give self._listener.accept()
+    }
+
+    task accept(timeoutMs = 0) {
+        raw = _awaitOpt(self._listener.accept(), timeoutMs)
+        give TcpConnection(raw)
+    }
+
+    task serve(handler) {
+        self._running = true
+        while self._running and self.isListening() {
+            try {
+                conn = self.accept()
+                handler(conn)
+            } catch (e) {
+                when not self._running or not self.isListening() {
+                    stop
+                }
+            }
+        }
+        give nil
+    }
+
+    task close() {
+        self._running = false
+        self._listener.close()
+        give nil
+    }
+}

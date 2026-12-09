@@ -4223,17 +4223,160 @@ response = http_post("https://example.com", '{"key":"value"}')
 
 **Signature**: `fetch(url: string, options?: dict) -> future`
 
-**Return**: Future with response
+**Options**: `method`, `body`, `headers`, `insecure`, `timeout` (seconds), `meta` (`bool`), `outFile` / `file` (string path or open writable `File`), `onProgress` (`task(progress)` receiving `{ loaded, total, percent }`).
+
+**Return**: Future resolving to response body string (default), or `{ status, bytesWritten, file, headers, body }` when `outFile`/`file` or `meta: true` is used, or `{ error }` on failure.
 
 **Tier**: Inferred
 
 **Example**:
 ```ez
 fut = fetch("https://example.com")
-response = await(fut)
+response = await fut
+
+// Streaming download to File with progress callback
+f = File("out.bin", "wb", true)
+res = await fetch("https://example.com/data.bin", {
+    "outFile": f,
+    "onProgress": |p| => out str(p["loaded"]) + " bytes"
+})
+f.close()
 ```
 
 **Source**: `src/builtins/net/Net.cpp`
+
+---
+
+## Socket & WebSocket Builtins (libuv)
+
+### tcp_listen
+
+**Signature**: `tcp_listen(host: string, port: int) -> future<TcpListener>`
+
+**Return**: Future resolving to a `TcpListener` bound to `host:port` (use port `0` for ephemeral port).
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+listener = await tcp_listen("127.0.0.1", 0)
+out "Listening on " + str(listener.port())
+conn = await listener.accept()
+```
+
+**Source**: `src/builtins/net/Sockets.cpp`
+
+---
+
+### tcp_connect
+
+**Signature**: `tcp_connect(host: string, port: int) -> future<TcpSocket>`
+
+**Return**: Future resolving to a connected `TcpSocket`.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+sock = await tcp_connect("127.0.0.1", 8080)
+await sock.write("HELLO\n")
+reply = await sock.read()
+sock.close()
+```
+
+**Source**: `src/builtins/net/Sockets.cpp`
+
+---
+
+### udp_bind
+
+**Signature**: `udp_bind(host: string, port: int) -> future<UdpSocket>`
+
+**Return**: Future resolving to a bound `UdpSocket`.
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+sock = await udp_bind("127.0.0.1", 0)
+await sock.send("127.0.0.1", 9000, "ping")
+pkt = await sock.recv()
+sock.close()
+```
+
+**Source**: `src/builtins/net/Sockets.cpp`
+
+---
+
+### ws_connect
+
+**Signature**: `ws_connect(url: string, options?: dict) -> future<WebSocket>`
+
+**Return**: Future resolving to a connected `WebSocket` (`ws://` or `wss://`).
+
+**Tier**: Inferred
+
+**Example**:
+```ez
+ws = await ws_connect("wss://echo.websocket.events")
+await ws.send("hello")
+msg = await ws.recv()
+ws.close()
+```
+
+**Source**: `src/builtins/net/Sockets.cpp`
+
+---
+
+### ws_accept_key
+
+**Signature**: `ws_accept_key(secWebSocketKey: string) -> string`
+
+**Return**: RFC 6455 `Sec-WebSocket-Accept` header value for server-side WebSocket handshake.
+
+**Tier**: Inferred
+
+**Source**: `src/builtins/net/Sockets.cpp`
+
+---
+
+### TcpListener Methods
+
+- `accept() -> future<TcpSocket>`
+- `port() -> int`
+- `host() -> string`
+- `isListening() -> bool`
+- `close() -> nil`
+
+### TcpSocket Methods
+
+- `read(maxBytes?: int) -> future<string>`
+- `readBytes(maxBytes?: int) -> future<array<int>>`
+- `readBuffer(maxBytes?: int) -> future<buffer>`
+- `write(data: string | buffer | array<int>) -> future<int>`
+- `close() -> nil`
+- `isOpen() -> bool`
+- `isReadable() -> bool`
+- `remoteAddress() -> dict` (`{ host, port }`)
+- `localAddress() -> dict` (`{ host, port }`)
+- `setNoDelay(enabled: bool) -> bool`
+
+### UdpSocket Methods
+
+- `send(host: string, port: int, data: string | buffer | array<int>) -> future<int>`
+- `recv() -> future<dict>` (`{ data, buffer, host, port }`)
+- `port() -> int`
+- `isOpen() -> bool`
+- `close() -> nil`
+
+### WebSocket Methods
+
+- `send(text: string) -> future<int>`
+- `sendBytes(bytes: string | buffer | array<int>) -> future<int>`
+- `ping(data?: string) -> future<int>`
+- `recv() -> future<dict | nil>` (`{ type, data, buffer }`)
+- `close(code?: int, reason?: string) -> nil`
+- `isOpen() -> bool`
 
 ---
 

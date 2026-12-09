@@ -2,6 +2,8 @@
 #include "gc/CycleCollector.h"
 #include "eventloop/EventLoop.h"
 #include "vm/BytecodeVM.h"
+#include "builtins/Deprecation.h"
+#include "compiler/BytecodeCompiler.h"
 #include "runtime/Utf8.h"
 #include "runtime/Value.h"
 #include "runtime/EZFuture.h"
@@ -38,30 +40,33 @@ std::string runtimePlatformName() {
 }
 
 void emitDeclarationWarnings(const BytecodeFunctionPtr& function) {
+    if (BytecodeCompiler::suppressWarnings) return;
     const auto& attributes = function->attributes;
     if (!attributes) return;
 
+    const std::string keyPrefix = "decl:" + std::to_string(reinterpret_cast<std::uintptr_t>(attributes.get())) + ":";
+
     if (attributes->deprecated &&
         attributes->markWarningEmitted(EZ_WARNING_DEPRECATED)) {
-        std::cerr << "Warning: task '" << function->name << "' is deprecated: "
-                  << attributes->deprecatedMessage << '\n';
+        emitWarningOnce(keyPrefix + "deprecated",
+                        "task '" + function->name + "' is deprecated: " + attributes->deprecatedMessage);
     }
     if (attributes->unsafe && attributes->markWarningEmitted(EZ_WARNING_UNSAFE)) {
-        std::cerr << "Warning: task '" << function->name << "' is marked @unsafe";
-        if (!attributes->unsafeReason.empty()) std::cerr << ": " << attributes->unsafeReason;
-        std::cerr << '\n';
+        std::string msg = "task '" + function->name + "' is marked @unsafe";
+        if (!attributes->unsafeReason.empty()) msg += ": " + attributes->unsafeReason;
+        emitWarningOnce(keyPrefix + "unsafe", msg);
     }
     if (attributes->unstable && attributes->markWarningEmitted(EZ_WARNING_UNSTABLE)) {
-        std::cerr << "Warning: task '" << function->name << "' is marked @unstable";
-        if (!attributes->unstableReason.empty()) std::cerr << ": " << attributes->unstableReason;
-        std::cerr << '\n';
+        std::string msg = "task '" + function->name + "' is marked @unstable";
+        if (!attributes->unstableReason.empty()) msg += ": " + attributes->unstableReason;
+        emitWarningOnce(keyPrefix + "unstable", msg);
     }
     if (!attributes->platform.empty() &&
         attributes->platform != runtimePlatformName() &&
         attributes->markWarningEmitted(EZ_WARNING_PLATFORM)) {
-        std::cerr << "Warning: task '" << function->name << "' requires platform '"
-                  << attributes->platform << "'; current platform is '"
-                  << runtimePlatformName() << "'\n";
+        emitWarningOnce(keyPrefix + "platform",
+                        "task '" + function->name + "' requires platform '" + attributes->platform +
+                        "'; current platform is '" + runtimePlatformName() + "'");
     }
 }
 

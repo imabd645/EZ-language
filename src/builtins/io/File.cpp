@@ -17,9 +17,21 @@
 // which closes the handle -- so an unreferenced File now closes itself.
 static std::mutex g_fileMtx;
 
+// Async operations on one File must run in the order they were issued. The
+// threadpool runs queued jobs on several threads, so a plain mutex kept them from
+// overlapping but not from reordering (300 unawaited writeLine calls landed with
+// lines out of order). Each operation takes a ticket when it is issued and waits
+// for its turn on the worker thread.
+struct FileIoOrder {
+    std::mutex m;
+    std::condition_variable cv;
+    uint64_t next = 0;
+    uint64_t serving = 0;
+};
+
 struct FileStreamEntry {
     std::shared_ptr<std::fstream> stream;
-    std::shared_ptr<std::mutex>   ioMutex;
+    std::shared_ptr<FileIoOrder>   ioMutex;
     std::weak_ptr<EZInstance>     owner;   // expires when the File is collected
 };
 static std::unordered_map<EZInstance*, FileStreamEntry> g_fileStreams;
@@ -39,11 +51,11 @@ static void storeStream(const std::shared_ptr<EZInstance>& inst,
     // Reap first: this also removes any stale entry sitting on a recycled
     // address, so the insert below cannot inherit a dead file's stream.
     reapDeadStreams_locked();
-    g_fileStreams[inst.get()] = FileStreamEntry{ std::move(fs), std::make_shared<std::mutex>(), inst };
+    g_fileStreams[inst.get()] = FileStreamEntry{ std::move(fs), std::make_shared<FileIoOrder>(), inst };
 }
 
 static std::shared_ptr<std::fstream> getStream(EZInstance* inst,
-                                               std::shared_ptr<std::mutex>* outMtx = nullptr) {
+                                               std::shared_ptr<FileIoOrder>* outMtx = nullptr) {
     std::lock_guard<std::mutex> lk(g_fileMtx);
     auto it = g_fileStreams.find(inst);
     if (it == g_fileStreams.end()) return nullptr;
@@ -57,13 +69,30 @@ static std::shared_ptr<std::fstream> getStream(EZInstance* inst,
     return it->second.stream;
 }
 
+// Reads up to n bytes in 1 MiB steps. Allocating n bytes up front made read(1e12)
+// throw bad_alloc, and read(1 GiB) of a tiny file allocate a gigabyte.
+static std::string readUpTo(std::istream& in, size_t n) {
+    std::string out;
+    const size_t chunk = 1u << 20;
+    while (out.size() < n) {
+        const size_t want = std::min(chunk, n - out.size());
+        const size_t old = out.size();
+        out.resize(old + want);
+        in.read(&out[old], static_cast<std::streamsize>(want));
+        const size_t got = static_cast<size_t>(in.gcount());
+        out.resize(old + got);
+        if (got < want) break;
+    }
+    return out;
+}
+
 static bool isFileAsync(const std::shared_ptr<EZInstance>& inst) {
     Value v = inst->getProperty("_async");
     return v.isBool() && v.asBool();
 }
 
 static Value runFileAsync(std::shared_ptr<std::fstream> fs,
-                          std::shared_ptr<std::mutex> ioMutex,
+                          std::shared_ptr<FileIoOrder> ioMutex,
                           std::function<Value(std::fstream&)> workFn) {
     auto fut = std::make_shared<EZFuture>();
     EventLoop::instance().retain();
@@ -71,7 +100,8 @@ static Value runFileAsync(std::shared_ptr<std::fstream> fs,
     struct FileWork {
         uv_work_t req;
         std::shared_ptr<std::fstream> fs;
-        std::shared_ptr<std::mutex> ioMutex;
+        std::shared_ptr<FileIoOrder> ioMutex;
+        uint64_t ticket = 0;
         std::function<Value(std::fstream&)> workFn;
         std::shared_ptr<EZFuture> fut;
         Value result;
@@ -81,6 +111,10 @@ static Value runFileAsync(std::shared_ptr<std::fstream> fs,
     work->req.data = work;
     work->fs = std::move(fs);
     work->ioMutex = std::move(ioMutex);
+    {
+        std::lock_guard<std::mutex> lk(work->ioMutex->m);
+        work->ticket = work->ioMutex->next++;
+    }
     work->workFn = std::move(workFn);
     work->fut = fut;
 
@@ -91,7 +125,9 @@ static Value runFileAsync(std::shared_ptr<std::fstream> fs,
             [](uv_work_t* req) {
                 auto* w = static_cast<FileWork*>(req->data);
                 try {
-                    std::lock_guard<std::mutex> lk(*w->ioMutex);
+                    std::unique_lock<std::mutex> lk(w->ioMutex->m);
+                    w->ioMutex->cv.wait(lk, [w]{ return w->ioMutex->serving == w->ticket; });
+                    struct Done { FileWork* w; ~Done() { w->ioMutex->serving++; w->ioMutex->cv.notify_all(); } } done{w};
                     w->result = w->workFn(*w->fs);
                 } catch (const std::exception& e) {
                     w->error = e.what();
@@ -222,7 +258,7 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("readLine", Value::makeNativeFunction("readLine", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            std::shared_ptr<std::mutex> ioMtx;
+            std::shared_ptr<FileIoOrder> ioMtx;
             auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "readLine() called on a closed File", 0, "");
@@ -252,7 +288,7 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("read", Value::makeNativeFunction("read", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            std::shared_ptr<std::mutex> ioMtx;
+            std::shared_ptr<FileIoOrder> ioMtx;
             auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "read() called on a closed File", 0, "");
@@ -267,23 +303,18 @@ auto fileClass = std::make_shared<EZClass>("File");
                 interp.throwException("ValueError", "read() called on a File opened in mode '" + mode + "' (not open for reading)", 0, "");
                 return Value();
             }
-            size_t n = static_cast<size_t>(args[1].asNumber());
+            const double requested = args[1].asNumber();
+            if (requested != requested || requested < 0) {
+                interp.throwException("ValueError", "File.read() byte count must be non-negative", 0, "");
+                return Value();
+            }
+            const size_t n = requested >= 1.8e19 ? SIZE_MAX : static_cast<size_t>(requested);
             if (isFileAsync(instance)) {
                 return runFileAsync(fs, ioMtx, [n](std::fstream& s) -> Value {
-                    if (n == 0) return Value(std::string(""));
-                    std::string buf(n, '\0');
-                    s.read(&buf[0], n);
-                    buf.resize(static_cast<size_t>(s.gcount()));
-                    return Value(buf);
+                    return Value(readUpTo(s, n));
                 });
             }
-            if (n == 0) return Value(std::string(""));
-
-            std::string buf(n, '\0');
-            fs->read(&buf[0], n);
-            auto bytesRead = fs->gcount();
-            buf.resize(static_cast<size_t>(bytesRead));
-            return Value(buf);
+            return Value(readUpTo(*fs, n));
         }));
 
     // File.readAll() -> string (or Future in async mode)
@@ -291,7 +322,7 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("readAll", Value::makeNativeFunction("readAll", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            std::shared_ptr<std::mutex> ioMtx;
+            std::shared_ptr<FileIoOrder> ioMtx;
             auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "readAll() called on a closed File", 0, "");
@@ -318,7 +349,7 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("write", Value::makeNativeFunction("write", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            std::shared_ptr<std::mutex> ioMtx;
+            std::shared_ptr<FileIoOrder> ioMtx;
             auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "write() called on a closed File", 0, "");
@@ -348,7 +379,7 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("writeLine", Value::makeNativeFunction("writeLine", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            std::shared_ptr<std::mutex> ioMtx;
+            std::shared_ptr<FileIoOrder> ioMtx;
             auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "writeLine() called on a closed File", 0, "");
@@ -378,7 +409,7 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("seek", Value::makeNativeFunction("seek", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            std::shared_ptr<std::mutex> ioMtx;
+            std::shared_ptr<FileIoOrder> ioMtx;
             auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "seek() called on a closed File", 0, "");
@@ -407,7 +438,7 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("tell", Value::makeNativeFunction("tell", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            std::shared_ptr<std::mutex> ioMtx;
+            std::shared_ptr<FileIoOrder> ioMtx;
             auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "tell() called on a closed File", 0, "");
@@ -433,7 +464,7 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("close", Value::makeNativeFunction("close", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            std::shared_ptr<std::mutex> ioMtx;
+            std::shared_ptr<FileIoOrder> ioMtx;
             auto fs = getStream(instance.get(), &ioMtx);
             if (isFileAsync(instance) && fs) {
                 removeStream(instance.get());
@@ -466,7 +497,7 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("flush", Value::makeNativeFunction("flush", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            std::shared_ptr<std::mutex> ioMtx;
+            std::shared_ptr<FileIoOrder> ioMtx;
             auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "flush() called on a closed File", 0, "");
@@ -486,7 +517,7 @@ auto fileClass = std::make_shared<EZClass>("File");
     fileClass->setMethod("size", Value::makeNativeFunction("size", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            std::shared_ptr<std::mutex> ioMtx;
+            std::shared_ptr<FileIoOrder> ioMtx;
             auto fs = getStream(instance.get(), &ioMtx);
             if (!fs || !fs->is_open()) {
                 interp.throwException("ValueError", "size() called on a closed File", 0, "");

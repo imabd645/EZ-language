@@ -8,6 +8,8 @@
 #include <vector>
 #include <algorithm>
 #include <functional>
+#include <unordered_set>
+#include "runtime/NumberFormat.h"
 #include <sstream>
 
 void registerArrayBuiltins(RuntimeContext& interp) {
@@ -308,22 +310,47 @@ void registerArrayBuiltins(RuntimeContext& interp) {
                     interp.runtimeError("flat() expects (array[, depth])", 0, "");
                     return Value();
                 }
-                int depth = 1;
+                long long depth = 1;
                 if (args.size() == 2) {
                     if (!args[1].isNumber()) { interp.runtimeError("flat() depth must be a number", 0, ""); return Value(); }
-                    depth = std::max(0, static_cast<int>(args[1].asNumber()));
+                    // Compare as doubles: casting 1e10 or NaN to int is undefined and
+                    // used to turn "flatten everything" into "flatten nothing".
+                    const double requested = args[1].asNumber();
+                    if (requested != requested || requested < 0) depth = 0;
+                    else if (requested > 1e9) depth = 1000000000;
+                    else depth = static_cast<long long>(requested);
                 }
+                // Iterative, with the arrays on the current path tracked. The recursive
+                // version overflowed the C++ stack (SIGSEGV) on deeply nested arrays and
+                // on an array containing itself.
+                struct Frame { std::vector<Value> items; size_t next; long long left; const void* id; };
                 std::vector<Value> out;
-                std::function<void(const std::vector<Value>&, int)> flatten = [&](const std::vector<Value>& items, int d) {
-                    for (const auto& item : items) {
-                        if (d > 0 && item.isArray()) {
-                            flatten(item.asArray().getElementsCopy(), d - 1);
-                        } else {
-                            out.push_back(item);
-                        }
+                std::vector<Frame> stack;
+                std::unordered_set<const void*> onPath;
+                const void* rootId = &args[0].asArray();
+                onPath.insert(rootId);
+                stack.push_back({args[0].asArray().getElementsCopy(), 0, depth, rootId});
+                while (!stack.empty()) {
+                    Frame& top = stack.back();
+                    if (top.next >= top.items.size()) {
+                        onPath.erase(top.id);
+                        stack.pop_back();
+                        continue;
                     }
-                };
-                flatten(args[0].asArray().getElementsCopy(), depth);
+                    Value item = top.items[top.next++];
+                    if (top.left > 0 && item.isArray()) {
+                        const void* id = &item.asArray();
+                        if (onPath.count(id)) {
+                            interp.runtimeError("flat() found an array that contains itself", 0, "");
+                            return Value();
+                        }
+                        onPath.insert(id);
+                        const long long left = top.left - 1;
+                        stack.push_back({item.asArray().getElementsCopy(), 0, left, id});
+                    } else {
+                        out.push_back(std::move(item));
+                    }
+                }
                 return Value::makeArray(out);
             }));
 
@@ -332,12 +359,27 @@ void registerArrayBuiltins(RuntimeContext& interp) {
                 if (!args[0].isArray()) { interp.runtimeError("unique() expects array", 0, ""); return Value(); }
                 auto elems = args[0].asArray().getElementsCopy();
                 std::vector<Value> out;
+                // Numbers, strings, booleans and nil are looked up in a hash set (the
+                // old all-pairs scan took 2+ seconds for 30,000 distinct numbers); only
+                // arrays, dictionaries and other containers are compared with equals().
+                std::unordered_set<std::string> seenKeys;
+                std::vector<Value> containers;
                 for (const auto& elem : elems) {
+                    std::string key;
+                    if (elem.isNil()) key = "z";
+                    else if (elem.isBool()) key = elem.asBool() ? "b1" : "b0";
+                    else if (elem.isInteger()) key = "n" + std::to_string(elem.asInteger());
+                    else if (elem.isNumber()) key = "n" + formatDouble(elem.asNumber());
+                    else if (elem.isString()) key = "s" + elem.asString();
+                    if (!key.empty()) {
+                        if (seenKeys.insert(key).second) out.push_back(elem);
+                        continue;
+                    }
                     bool seen = false;
-                    for (const auto& existing : out) {
+                    for (const auto& existing : containers) {
                         if (existing.equals(elem)) { seen = true; break; }
                     }
-                    if (!seen) out.push_back(elem);
+                    if (!seen) { containers.push_back(elem); out.push_back(elem); }
                 }
                 return Value::makeArray(out);
             }));

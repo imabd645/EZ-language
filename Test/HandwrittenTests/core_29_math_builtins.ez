@@ -1,0 +1,20 @@
+out "--- Testing min/max/round/sort arguments ---"
+task check(label, cond) {
+    when cond { out "PASS: " + label } other { out "FAIL: " + label }
+}
+check("min with three numbers", min(1, 2.5, -3) == -3)
+check("max with three numbers", max(1, 2, 30) == 30)
+check("min of an array", min([4, 2, 8]) == 2)
+check("integers stay integers", typeOf(max(1, 2, 3)) == "integer")
+empty = false
+try { min([]) } catch (e) { empty = true }
+check("min of an empty array fails", empty)
+check("round with digits", round(3.14159, 2) == 3.14 and round(2.567, 1) == 2.6)
+check("round with negative digits", round(1234, -2) == 1200)
+check("round without digits", round(2.5) == 3 and round(-2.5) == -3)
+check("sort with a comparator", sort([3, 1, 2], |a, b| { give b - a }) == [3, 2, 1])
+check("sort comparator on strings", sort(["bb", "a", "ccc"], |a, b| { give len(a) - len(b) }) == ["a", "bb", "ccc"])
+notFn = false
+try { sort([2, 1], 5) } catch (e) { notFn = true }
+check("sort rejects a non-function comparator", notFn)
+check("default sort unchanged", sort([3, 1, 2]) == [1, 2, 3])

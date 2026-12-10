@@ -1,0 +1,39 @@
+out "--- Array and string builtins on extreme input ---"
+task check(label, cond) {
+    when cond { out "PASS: " + label } other { out "FAIL: " + label }
+}
+x = [1]
+push(x, x)
+caught = false
+try { flat(x, 100000) } catch (e) { caught = true }
+check("flat reports an array that contains itself", caught)
+
+deep = []
+i = 0
+while i < 100000 {
+    deep = [deep]
+    i = i + 1
+}
+check("flat survives 100000 levels of nesting", len(flat(deep, 1000000)) == 0)
+check("flat with a huge depth flattens everything", flat([[1, [2, [3]]], [4]], 10000000000) == [1, 2, 3, 4])
+
+big = []
+k = 0
+while k < 30000 {
+    push(big, k)
+    k = k + 1
+}
+check("unique of 30000 distinct numbers", len(unique(big)) == 30000)
+check("unique keeps 1 and 1.0 as one value", len(unique([1, 1.0, 2])) == 2)
+check("unique keeps large integers apart", len(unique([9007199254740993, 9007199254740992])) == 2)
+check("unique still compares arrays", len(unique([[1, [2]], [1, [2]], [1]])) == 2)
+
+tooBig = false
+try { padStart("a", 2000000000, "xy") } catch (e) { tooBig = true }
+check("padStart rejects an absurd length", tooBig)
+check("padStart builds long padding quickly", len(padStart("a", 200000, "xy")) == 200000)
+check("padEnd with a partial repeat", padEnd("ab", 7, "xyz") == "abxyzxy")
+tooLong = false
+try { repeatStr("ab", 1000000000000) } catch (e) { tooLong = true }
+check("repeatStr rejects a result over 2 GiB", tooLong)
+check("repeatStr of an empty string", repeatStr("", 100000000) == "")

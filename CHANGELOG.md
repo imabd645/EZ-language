@@ -8,6 +8,56 @@ Until then, minor versions may include breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+- Floats print with round-trip precision in `str()`, `out`, constant folding and
+  `to_json` (`str(1/3)` was `0.333333`, `1234567.891` printed as `1.23457e+06`).
+  `to_json` no longer turns integers above 2^31 into `3e+09`.
+- `parse_json` keeps quoted strings as strings (`"123"`, `"true"`, `"null"` were
+  coerced to a number, a boolean and nil), accepts top-level scalars, keeps
+  64-bit integers exact, and rejects invalid bare tokens such as `[nul]`, `[1.2.3]`
+  and `{"a": yes}`.
+- `min` and `max` accept any number of arguments or one array, `round(x, digits)`
+  honours its second argument, and `sort(array, compare)` honours its comparator;
+  all three used to ignore the extra arguments silently.
+- A user-defined decorator named `deprecated`, `unsafe`, `unstable`, `platform`,
+  `experimental`, `since`, `nodiscard`, `throws` or `removed` is no longer replaced
+  by the built-in attribute when the program declares a task of that name.
+- Compiled `.ezc` files keep `@experimental`.
+- `FFI.Memory` accessors reject an offset that leaves the managed block the base
+  pointer belongs to.
+- The `FFI.*` namespace members and deprecated `os_*` aliases no longer add a
+  dispatch layer, restoring memory-accessor speed.
+- `sync()`, `awaitAll`, `awaitAny`, `race` and `awaitTimeout` no longer deadlock on
+  futures that the event loop completes (async `File` I/O); the waiting thread runs
+  the loop while it waits. `awaitTimeout` rounds fractional milliseconds up.
+- Async `File` operations run in the order they were issued; unawaited
+  `writeLine` calls used to land out of order.
+- `File.read(n)` rejects a negative count and reads in 1 MiB steps instead of
+  allocating `n` bytes up front.
+- `flat` no longer crashes (SIGSEGV) on deeply nested arrays or an array that
+  contains itself (it reports an error), and a huge depth flattens everything.
+- `unique` is linear for numbers, strings, booleans and nil (30,000 distinct numbers
+  took 2.3 s), `padStart`/`padEnd` are linear instead of quadratic, and
+  `padStart`, `padEnd` and `repeatStr` report an error for absurd sizes instead of
+  hanging or throwing `bad_alloc`.
+- Docs: arrays have no methods, so the example uses `push(numbers, 6)`.
+
+### Changed (FFI, compatibility notes)
+- `os_call_sig` and `os_call_sig_arr` (`FFI.Call.callTyped`/`callTypedArray`) reject
+  unknown type names (such as `str`, `long` and `bool`, which used to fall back to
+  `ptr`), argument-count mismatches and out-of-range integers before the native
+  call. A fractional float is rejected for an integer parameter.
+- An `int` argument in a signature is now a C 32-bit `int`; use `i64` for 64-bit
+  values. Callback `int` arguments and returns are 32-bit as well. The `int`
+  return type of `FFI.Call.call` still means a signed 64-bit result.
+- `FFI.Library.free` and `FFI.Callback.free` now report errors (unknown or
+  already-released handle, callback still running) instead of failing silently.
+- A null (`0`) opaque pointer handle is falsy.
+- `FFI.Struct.pack` rejects values that fit neither the signed nor the unsigned
+  range of an 8, 16 or 32-bit integer field.
+- Negative integers are accepted for `ptr` arguments in typed calls.
+- The `.ezc` format is now `EZC4`; recompile files produced by earlier versions.
+
 ## [5.5.1] - 2026-12-08
 
 See the [v5.5.1 release notes](docs/release-notes-v5.5.1.md) for the fixes,

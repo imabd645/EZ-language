@@ -1,0 +1,19 @@
+out "--- A user decorator named like a built-in attribute still runs ---"
+calls = 0
+task deprecated(msg) {
+    task wrap(f) {
+        give |x| {
+            calls = calls + 1
+            give f(x)
+        }
+    }
+    give wrap
+}
+@deprecated("mine")
+task f(x) { give x + 1 }
+result = f(1)
+when result == 2 and calls == 1 {
+    out "PASS: user-defined @deprecated decorator was applied"
+} other {
+    out "FAIL: user-defined @deprecated decorator was ignored"
+}

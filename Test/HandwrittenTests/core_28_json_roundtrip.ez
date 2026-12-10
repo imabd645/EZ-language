@@ -1,0 +1,27 @@
+out "--- Testing JSON and float fidelity ---"
+task check(label, cond) {
+    when cond { out "PASS: " + label } other { out "FAIL: " + label }
+}
+q = parse_json("[\"123\", \"true\", \"null\", \"02134\", 123, true, null]")
+check("quoted scalars stay strings", typeOf(q[0]) == "string" and q[1] == "true" and q[2] == "null" and q[3] == "02134")
+check("bare scalars keep their types", q[4] == 123 and q[5] == true and q[6] == nil)
+check("top-level number", parse_json("5") == 5)
+check("top-level string", parse_json("\"abc\"") == "abc")
+check("top-level true", parse_json("true") == true)
+check("top-level null", parse_json("null") == nil)
+check("large integers stay exact", parse_json("[123456789012345678]")[0] + 1 == 123456789012345679)
+check("integers parse as integers", typeOf(parse_json("[7]")[0]) == "integer")
+badInputs = ["[nul]", "[1.2.3]", "{\"a\": yes}", "[01]", "[1.]", "", "{\"a\":1} x"]
+i = 0
+while i < len(badInputs) {
+    caught = false
+    try { parse_json(badInputs[i]) } catch (e) { caught = true }
+    check("rejects " + badInputs[i], caught)
+    i = i + 1
+}
+check("to_json keeps large integers", to_json(3000000000) == "3000000000" and to_json(1700000000000) == "1700000000000")
+check("to_json keeps float precision", to_json(1234567.891) == "1234567.891")
+check("str keeps float precision", str(1/3) == "0.3333333333333333" and str(3.141592653589793) == "3.141592653589793")
+check("str of 0.1 + 0.2 shows the real value", str(0.1 + 0.2) == "0.30000000000000004")
+check("whole floats print without a fraction", str(100.0) == "100" and str(1e15) == "1000000000000000")
+check("float text round-trips", num(str(1234567.891)) == 1234567.891)

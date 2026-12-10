@@ -6,16 +6,20 @@ PORT = 9090
 out "Connecting to chat server at " + HOST + ":" + str(PORT) + "..."
 conn = TcpClient.connect(HOST, PORT, 5000)
 out "Connected! Type a message and press Enter (type 'quit' to exit)."
-
+conn
 while conn.isOpen() {
     msg = input("You: ")
     when msg == nil {
         conn.close()
-        stop
+        escape
+        
     }
     trimmed = trim(msg)
     when trimmed == "" {
+        
+        conn.close()
         skip
+        
     }
 
     conn.writeLine(trimmed)
@@ -24,7 +28,7 @@ while conn.isOpen() {
 
     when trimmed == "quit" {
         conn.close()
-        stop
+        escape
     }
 }
 

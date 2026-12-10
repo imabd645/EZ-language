@@ -1,0 +1,22 @@
+out "--- A pointer derived from a managed block cannot leave it ---"
+block = FFI.Memory.alloc(8)
+FFI.Memory.writeInt32(block, 4, 7)
+when FFI.Memory.readInt32(block, 4) == 7 {
+    out "PASS: in-range offset works"
+} other {
+    out "FAIL: in-range offset broken"
+}
+offsets = [8, 100, 4096]
+i = 0
+while i < len(offsets) {
+    off = offsets[i]
+    i = i + 1
+    rejected = false
+    try { FFI.Memory.writeInt32(block, off, 1) } catch (e) { rejected = true }
+    when rejected {
+        out "PASS: write at offset " + str(off) + " rejected"
+    } other {
+        out "FAIL: write at offset " + str(off) + " was accepted"
+    }
+}
+FFI.Memory.free(block)

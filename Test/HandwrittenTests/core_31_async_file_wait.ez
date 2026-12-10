@@ -1,0 +1,45 @@
+out "--- Async File I/O with blocking waits and ordering ---"
+task check(label, cond) {
+    when cond { out "PASS: " + label } other { out "FAIL: " + label }
+}
+path = "async_order_test.txt"
+
+// Unawaited writes must reach the file in the order they were issued.
+w = File(path, "w", true)
+futs = []
+i = 0
+while i < 200 {
+    push(futs, w.writeLine(str(i)))
+    i = i + 1
+}
+awaitAll(futs)   // used to hang: the future needs the event loop
+await w.close()
+r = File(path, "r")
+lines = split(r.readAll(), "\n")
+r.close()
+ordered = len(lines) >= 200
+j = 0
+while j < 200 and ordered {
+    when lines[j] != str(j) { ordered = false }
+    j = j + 1
+}
+check("200 unawaited writes stay in order", ordered)
+
+// The blocking forms must not deadlock on a loop-completed future.
+a = File(path, "r", true)
+check("sync() on an async read", len(sync(a.readAll())) > 0)
+b = File(path, "r", true)
+check("awaitTimeout on an async read", len(awaitTimeout(b.readAll(), 5000)) > 0)
+c = File(path, "r", true)
+d = File(path, "r", true)
+check("awaitAny on async reads", len(awaitAny([c.readLine(), d.readLine()])) > 0)
+
+neg = false
+rf = File(path, "r")
+try { rf.read(-1) } catch (e) { neg = true }
+check("read() rejects a negative count", neg)
+check("read() with a huge count returns what exists", len(rf.read(1000000000000)) > 0)
+rf.close()
+
+File.remove(path)
+check("test file removed", not File.exists(path))

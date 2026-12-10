@@ -2,6 +2,7 @@
 #define EVENT_LOOP_H
 
 #include <queue>
+#include <thread>
 #include <functional>
 #include <mutex>
 #include <atomic>
@@ -61,6 +62,15 @@ public:
     // Allow the loop to exit (called when an async I/O operation completes)
     void release();
 
+    // True on the thread that owns the loop: during the main script (run() has not
+    // started) and inside loop callbacks after the script has awaited something. A
+    // blocking wait there must pump the loop itself, because futures completed by the
+    // loop (async File I/O) cannot finish while this thread sits blocked.
+    bool canPump() const { return std::this_thread::get_id() == ownerThread; }
+
+    // Run whatever loop work is ready (queued tasks and finished threadpool work).
+    void pumpOnce();
+
     // Get the underlying uv_loop_t
     uv_loop_t* getLoop() { return uv_default_loop(); }
 
@@ -78,6 +88,7 @@ private:
     uv_async_t asyncTaskHandle;
 
     int pendingIoCount = 0;
+    std::thread::id ownerThread;
     std::atomic<bool> isRunning{false};
     std::atomic<bool> stopRequested{false};
 };

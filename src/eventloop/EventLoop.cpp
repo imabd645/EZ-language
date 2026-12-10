@@ -1,10 +1,12 @@
 #include "eventloop/EventLoop.h"
+#include <chrono>
 #include <iostream>
+#include <thread>
 #include "runtime/Environment.h"
 #define EZFUTURE_IMPL
 #include "runtime/EZFuture.h"
 
-EventLoop::EventLoop() {
+EventLoop::EventLoop() : ownerThread(std::this_thread::get_id()) {
     uv_async_init(uv_default_loop(), &asyncTaskHandle, asyncCallback);
     asyncTaskHandle.data = this;
     // Deliberately keep asyncTaskHandle ref'd so uv_run() blocks until we call uv_stop()
@@ -97,6 +99,12 @@ void EventLoop::run() {
 
         uv_run(uv_default_loop(), UV_RUN_DEFAULT);
     }
+}
+
+void EventLoop::pumpOnce() {
+    asyncCallback(&asyncTaskHandle);
+    uv_run(uv_default_loop(), UV_RUN_NOWAIT);
+    std::this_thread::sleep_for(std::chrono::microseconds(200)); // do not spin a core
 }
 
 void EventLoop::stop() {

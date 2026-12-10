@@ -18,6 +18,28 @@ struct TimerContext {
     std::shared_ptr<EZFuture> fut;
 };
 
+// Futures completed by the event loop (async File I/O) can only finish if the loop
+// runs. A blocking wait on the loop's own thread (await(f), sync(f), awaitAll,
+// awaitAny, awaitTimeout during the main script) used to deadlock on them, so it
+// pumps the loop until the condition holds or the timeout (ms, < 0 = none) passes.
+static bool blockUntilPumping(const std::function<bool()>& done, long long timeoutMs) {
+    const auto start = std::chrono::steady_clock::now();
+    while (!done()) {
+        if (timeoutMs >= 0 && std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(timeoutMs)) return false;
+        EventLoop::instance().pumpOnce();
+    }
+    return true;
+}
+
+static void waitForFuture(const std::shared_ptr<EZFuture>& fut) {
+    if (EventLoop::instance().canPump()) {
+        blockUntilPumping([&fut]{ return fut->isReady(); }, -1);
+    } else {
+        GCSafeRegion safe;
+        fut->wait();
+    }
+}
+
 void registerConcurrencyBuiltins(RuntimeContext& interp) {
     // mutex()
     interp.defineGlobal("mutex", Value::makeNativeFunction("mutex", 0,
@@ -412,10 +434,7 @@ void registerConcurrencyBuiltins(RuntimeContext& interp) {
     auto awaitFn = [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
         if (!args[0].isFuture()) { interp.runtimeError("await() expects future", 0, ""); return Value(); }
         auto fut = args[0].asFuture();
-        {
-            GCSafeRegion safe;
-            fut->wait();
-        }
+        waitForFuture(fut);
         if (fut->isError()) {
             interp.throwException("Exception", fut->getError());
             return Value();
@@ -453,7 +472,7 @@ void registerConcurrencyBuiltins(RuntimeContext& interp) {
             for (auto& v : arr.getElementsCopy()) {
                 if (!v.isFuture()) { interp.runtimeError("awaitAll() array must contain only futures", 0, ""); return Value(); }
                 auto fut = v.asFuture();
-                { GCSafeRegion safe; fut->wait(); }
+                waitForFuture(fut);
                 if (fut->isError()) {
                     interp.throwException("Exception", fut->getError());
                     return Value();
@@ -486,7 +505,9 @@ void registerConcurrencyBuiltins(RuntimeContext& interp) {
                     cv->notify_all();
                 });
             }
-            {
+            if (EventLoop::instance().canPump()) {
+                blockUntilPumping([&]{ std::lock_guard<std::mutex> lk(*mtx); return *fired; }, -1);
+            } else {
                 GCSafeRegion safe;
                 std::unique_lock<std::mutex> lk(*mtx);
                 cv->wait(lk, [&fired] { return *fired; });
@@ -516,8 +537,10 @@ void registerConcurrencyBuiltins(RuntimeContext& interp) {
                 return Value();
             }
             auto fut = args[0].asFuture();
-            long long ms = args[1].asInteger();
-            if (ms < 0) ms = 0;
+            // 0.5 ms used to truncate to 0; round fractions up and clamp NaN/huge values.
+            const double msRequested = args[1].asNumber();
+            long long ms = (msRequested != msRequested || msRequested < 0) ? 0
+                         : (msRequested > 9e15 ? 9000000000000000LL : static_cast<long long>(std::ceil(msRequested)));
 
             if (!fut->isReady()) {
                 auto mtx = std::make_shared<std::mutex>();
@@ -533,7 +556,9 @@ void registerConcurrencyBuiltins(RuntimeContext& interp) {
                 });
 
                 bool completed = false;
-                {
+                if (EventLoop::instance().canPump()) {
+                    completed = blockUntilPumping([&fut]{ return fut->isReady(); }, ms);
+                } else {
                     GCSafeRegion safe;
                     std::unique_lock<std::mutex> lk(*mtx);
                     completed = cv->wait_for(lk, std::chrono::milliseconds(ms), [&ready, &fut]() {

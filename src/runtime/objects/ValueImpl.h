@@ -1,5 +1,6 @@
 #ifndef VALUEIMPL_H
 #define VALUEIMPL_H
+#include "runtime/NumberFormat.h"
 #include <limits>
 #include <sstream>
 
@@ -217,21 +218,9 @@ inline std::string Value::toString() const {
         case ValueType::BOOL: return asBool() ? "true" : "false";
         case ValueType::INTEGER: return std::to_string(asInteger());
         case ValueType::NUMBER: {
-            double num = asNumber();
-            if (num >= static_cast<double>(std::numeric_limits<long long>::min()) &&
-                num <= static_cast<double>(std::numeric_limits<long long>::max()) &&
-                num == static_cast<long long>(num)) {
-                return std::to_string(static_cast<long long>(num));
-            }
-            // Was std::to_string(num), which always pads to exactly 6 decimal
-            // places (3.14 -> "3.140000") -- inconsistent with `out expr`,
-            // which compiles to PRINT_STR and formats the same value via
-            // plain `std::cout << num` (that operator's default formatting,
-            // "3.14"). Match that here so str(x) and `out x` on the same
-            // number produce the same text.
-            std::ostringstream oss;
-            oss << num;
-            return oss.str();
+            // formatDouble() is also what `out` and to_json use, so str(x),
+            // `out x` and the JSON text of the same number always agree.
+            return formatDouble(asNumber());
         }
         case ValueType::STRING: return asString();
         case ValueType::SHORT_STRING: return asString();

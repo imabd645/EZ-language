@@ -2,6 +2,8 @@
 #include "builtins/Builtins.h"
 #include "runtime/RuntimeContext.h"
 #include "runtime/Utf8.h"
+#include "runtime/NumberFormat.h"
+#include <cmath>
 #include "utils/MiniJson.h"
 #include <stdexcept>
 #include <string>
@@ -113,18 +115,15 @@ void registerJSONBuiltins(RuntimeContext& interp) {
                         return mv;
                     } else if (v.isString()) return MiniJson::Value(v.asString());
                     else if (v.isNumber()) {
-                        double d = v.asNumber();
                         MiniJson::Value numVal(MiniJson::NUMBER);
-                        if (d == (int)d) numVal.stringVal = std::to_string((int)d);
-                        else {
-                            // Was std::to_string(d), which always pads to exactly
-                            // 6 decimal places (3.14 -> "3.140000" in the emitted
-                            // JSON) -- inconsistent with how the same number
-                            // prints via str()/out elsewhere. Match those instead.
-                            std::ostringstream oss;
-                            oss << d;
-                            numVal.stringVal = oss.str();
+                        if (v.isInteger()) {
+                            // (int) casts used to turn 3000000000 into "3e+09".
+                            numVal.stringVal = std::to_string(v.asInteger());
+                            return numVal;
                         }
+                        double d = v.asNumber();
+                        if (!std::isfinite(d)) { numVal.stringVal = "null"; return numVal; }
+                        numVal.stringVal = formatDouble(d);
                         return numVal;
                     }
                     else if (v.isBool()) {

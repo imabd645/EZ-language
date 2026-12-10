@@ -1,3 +1,4 @@
+#include "runtime/NumberFormat.h"
 #include <fstream>
 #include <sstream>
 #include <algorithm>
@@ -2507,12 +2508,7 @@ std::string BytecodeCompiler::constantToString(const Constant& c) {
         case Constant::Type::BOOL: return std::get<bool>(c.value) ? "true" : "false";
         case Constant::Type::INT: return std::to_string(std::get<long long>(c.value));
         case Constant::Type::DOUBLE: {
-            std::string s = std::to_string(std::get<double>(c.value));
-            if (s.find('.') != std::string::npos) {
-                s.erase(s.find_last_not_of('0') + 1, std::string::npos);
-                if (s.back() == '.') s.pop_back();
-            }
-            return s;
+            return formatDouble(std::get<double>(c.value));
         }
         case Constant::Type::STRING: return std::get<std::string>(c.value);
         default: return "";

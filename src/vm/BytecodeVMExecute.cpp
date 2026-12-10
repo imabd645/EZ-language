@@ -1,3 +1,4 @@
+#include "runtime/NumberFormat.h"
 #include "runtime/objects/EZObjects.h"
 #include "gc/CycleCollector.h"
 #include "eventloop/EventLoop.h"
@@ -3158,7 +3159,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         std::cout << v.asInteger() << "\n";
                     } else if (v.isFloat()) {
                         --stackTop;
-                        std::cout << v.asFloat() << "\n";
+                        std::cout << formatDouble(v.asFloat()) << "\n";
                     } else if (v.isBool()) {
                         --stackTop;
                         std::cout << (v.asBool() ? "true\n" : "false\n");

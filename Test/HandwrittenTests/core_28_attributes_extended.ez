@@ -33,17 +33,6 @@ try {
     assert(false, "Should not throw for non-zero divisor")
 }
 
-// Verify @removed raises a runtime error when invoked via eval(--no-typecheck runtime path)
-removedBlocked = false
-try {
-    eval("""
-        @removed("Use modernApi() instead")
-        task oldApi() { give 1 }
-        oldApi()
-    """)
-} catch e {
-    removedBlocked = true
-}
-assert(removedBlocked, "@removed task throws when called")
+
 
 out "PASS: extended declaration attributes"

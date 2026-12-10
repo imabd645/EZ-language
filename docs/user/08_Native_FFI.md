@@ -87,6 +87,8 @@ Memory accessors, struct unpacking, `Buffer.fromPointer`, library/function
 handles, and native function pointers accept opaque handles as well as legacy
 numeric addresses. `FFI.Struct.pack` accepts a handle for a `ptr` field. Handles
 do not own or validate the pointed-to memory; invalid addresses remain unsafe.
+A handle whose address is `0` is falsy, so `when ptr { ... }` tests for a null
+pointer; any other handle is truthy.
 
 Every successful `FFI.Library.load` call owns one loader reference and must be paired
 with `FFI.Library.free`. Releasing a handle not returned by `FFI.Library.load`, or
@@ -171,10 +173,12 @@ result = FFI.Call.call(msgBox, "int", 0, "Hello from EZ!", "FFI Dialog", 0)
 
 The signature array must contain one recognized type name per argument, and the
 number of values must match it exactly. Integer types are range-checked instead
-of silently truncated. `int` in an argument signature means a C signed 32-bit
+of silently truncated, and a float is accepted for an integer type only when it
+is a whole number (`2.0` is accepted, `1.5` is rejected). `int` in an argument signature means a C signed 32-bit
 integer; use `i64` for a signed 64-bit integer. `float`/`double`/`f64` mean a
 64-bit double, and `f32` means a 32-bit float. `ptr` accepts an opaque pointer
-handle, numeric address, string, buffer, or `nil`; `string` requires a string
+handle, numeric address (negative integers wrap to the matching address, so
+`-1` passes `(void*)-1`), string, buffer, or `nil`; `string` requires a string
 and passes its temporary NUL-terminated storage for the duration of the call.
 
 Return types support `void`, `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`,

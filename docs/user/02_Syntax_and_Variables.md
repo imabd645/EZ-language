@@ -37,7 +37,7 @@ Arrays are ordered, dynamic, 0-indexed sequences:
 ```ez
 numbers = [1, 2, 3, 4, 5]
 out numbers[0]          // 1
-numbers.push(6)         // Append element
+push(numbers, 6)        // Append element (arrays have no methods; use the function)
 out len(numbers)        // 6
 ```
 

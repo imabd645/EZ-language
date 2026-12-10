@@ -1,6 +1,8 @@
 #include "FFIInternal.h"
 #include "gc/CycleCollector.h"
 #include "builtins/Deprecation.h"
+#include <atomic>
+#include <memory>
 #include <string>
 
 namespace {
@@ -58,22 +60,27 @@ constexpr NamespaceEntry entries[] = {
 };
 
 Value makeForwarder(const std::string& exposedName, const Value& implementation) {
-    const int arity = implementation.asNativeFunction()->arity;
-    return Value::makeNativeFunction(exposedName, arity,
-        [implementation](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            return interp.callFunction(implementation, args, 0, "native");
-        });
+    // Reuse the implementation's callable under the new name instead of routing
+    // every call through RuntimeContext::callFunction(): memory accessors sit in
+    // tight loops, and the extra dispatch layer made them noticeably slower.
+    const auto& native = *implementation.asNativeFunction();
+    return Value::makeNativeFunction(exposedName, native.arity, native.function);
 }
 
 Value makeDeprecatedAlias(const std::string& oldName, const std::string& newName,
                           const Value& implementation) {
-    const int arity = implementation.asNativeFunction()->arity;
-    return Value::makeNativeFunction(oldName, arity,
-        [oldName, newName, implementation](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            emitWarningOnce("deprecated-builtin:" + oldName,
-                            "'" + oldName + "' is deprecated; use '" + newName +
-                            "' instead. The top-level alias will be removed in a future release.");
-            return interp.callFunction(implementation, args, 0, "deprecated builtin");
+    const auto& native = *implementation.asNativeFunction();
+    NativeFn target = native.function;
+    // The warning is once per process, so skip the keyed lookup after the first call.
+    auto warned = std::make_shared<std::atomic<bool>>(false);
+    return Value::makeNativeFunction(oldName, native.arity,
+        [oldName, newName, target, warned](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+            if (!warned->exchange(true, std::memory_order_relaxed)) {
+                emitWarningOnce("deprecated-builtin:" + oldName,
+                                "'" + oldName + "' is deprecated; use '" + newName +
+                                "' instead. The top-level alias will be removed in a future release.");
+            }
+            return target(interp, args);
         });
 }
 

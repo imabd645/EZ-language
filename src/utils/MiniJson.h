@@ -73,9 +73,10 @@ namespace MiniJson {
             skipWhitespace(str, pos);
             if (pos >= str.length()) return false;
             
+            // A top-level scalar ("5", "\"x\"", "true", "null") is valid JSON too.
             if (str[pos] == '{') root = parseObject(str, pos, 0);
             else if (str[pos] == '[') root = parseArray(str, pos, 0);
-            else return false;
+            else root = parseValue(str, pos, 0);
             // Trailing garbage after the top-level value ("{}x") is also not
             // valid JSON.
             skipWhitespace(str, pos);
@@ -192,7 +193,35 @@ namespace MiniJson {
             // gets here, consuming it turns a hang into a parse error, which the
             // caller can at least report.
             if (pos == start) pos++;
-            return Value(str.substr(start, pos - start));
+            std::string token = str.substr(start, pos - start);
+            if (!isValidScalarToken(token)) failed_ = true; // "nul", "yes", "1.2.3", "01" ...
+            // Type the token so a quoted "123" or "true" is no longer
+            // indistinguishable from the number 123 or the boolean true.
+            // stringVal keeps the token text for callers that read it.
+            Value scalar(token);
+            if (token == "null") scalar.type = ALL_NULL;
+            else if (token == "true" || token == "false") scalar.type = BOOLEAN;
+            else scalar.type = NUMBER;
+            return scalar;
+        }
+
+        // true, false, null, or a number per the JSON grammar:
+        //   -? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?
+        static bool isValidScalarToken(const std::string& t) {
+            if (t == "true" || t == "false" || t == "null") return true;
+            size_t i = 0, n = t.size();
+            auto digits = [&]() { size_t d = 0; while (i < n && t[i] >= '0' && t[i] <= '9') { i++; d++; } return d; };
+            if (i < n && t[i] == '-') i++;
+            if (i >= n) return false;
+            if (t[i] == '0') i++;
+            else if (digits() == 0) return false;
+            if (i < n && t[i] == '.') { i++; if (digits() == 0) return false; }
+            if (i < n && (t[i] == 'e' || t[i] == 'E')) {
+                i++;
+                if (i < n && (t[i] == '+' || t[i] == '-')) i++;
+                if (digits() == 0) return false;
+            }
+            return i == n;
         }
         
         // Decode one \uXXXX escape (already past the 'u') into `out`.

@@ -37,9 +37,18 @@ void registerJSONBuiltins(RuntimeContext& interp) {
                         return Value::makeArray(av);
                     } else {
                         std::string s = mv.asString();
-                        if (s == "true") return Value(true); if (s == "false") return Value(false); if (s == "null") return Value();
+                        // Only real JSON strings are strings: "123", "true" and "null"
+                        // used to be coerced into a number, a boolean and nil.
+                        if (mv.type == MiniJson::STRING) return Value(s);
+                        if (mv.type == MiniJson::BOOLEAN) return Value(s == "true");
+                        if (mv.type == MiniJson::ALL_NULL) return Value();
                         if (!s.empty() && (isdigit(s[0]) || s[0] == '-' || s[0] == '.')) {
-                            try { size_t pos; double d = std::stod(s, &pos); if (pos == s.length()) return Value(d); } catch (...) {}
+                            // Whole numbers stay 64-bit integers; going through a double
+                            // lost precision above 2^53 (and made every id a float).
+                            if (s.find_first_of(".eE") == std::string::npos) {
+                                try { size_t pos; long long n = std::stoll(s, &pos); if (pos == s.length()) return Value(n); } catch (...) {}
+                            }
+                            try { size_t pos; double d = std::stod(s, &pos); if (pos == s.length() && std::isfinite(d)) return Value(d); } catch (...) {}
                         }
                         return Value(s);
                     }

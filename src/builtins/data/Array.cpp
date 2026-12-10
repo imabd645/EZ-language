@@ -241,7 +241,32 @@ void registerArrayBuiltins(RuntimeContext& interp) {
     interp.defineGlobal("sort", Value::makeNativeFunction("sort", 1,
             [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
                 if (!args[0].isArray()) { interp.runtimeError("sort() expects array", 0, ""); return Value(); }
-                auto arr = args[0].asArray().getElementsCopy(); std::sort(arr.begin(), arr.end(), [](const Value& a, const Value& b) {
+                auto arr = args[0].asArray().getElementsCopy();
+                if (args.size() >= 2) {
+                    // sort(array, compare): compare(a, b) returns a negative number when a
+                    // belongs before b. A stable merge sort never reads out of range, even
+                    // for a comparator that is not a consistent ordering (std::sort would).
+                    const Value& cmp = args[1];
+                    if (!cmp.isCallable()) { interp.runtimeError("sort() expects a function as second argument", 0, ""); return Value(); }
+                    std::vector<Value> tmp(arr.size());
+                    auto before = [&](const Value& a, const Value& b) {
+                        Value r = interp.callFunction(cmp, {a, b}, 0, "sort");
+                        return r.isNumber() && r.asNumber() < 0;
+                    };
+                    std::function<void(size_t, size_t)> mergeSort = [&](size_t lo, size_t hi) {
+                        if (hi - lo < 2) return;
+                        size_t mid = lo + (hi - lo) / 2;
+                        mergeSort(lo, mid); mergeSort(mid, hi);
+                        size_t i = lo, j = mid, k = lo;
+                        while (i < mid && j < hi) tmp[k++] = before(arr[j], arr[i]) ? arr[j++] : arr[i++];
+                        while (i < mid) tmp[k++] = arr[i++];
+                        while (j < hi) tmp[k++] = arr[j++];
+                        for (size_t n = lo; n < hi; ++n) arr[n] = tmp[n];
+                    };
+                    mergeSort(0, arr.size());
+                    return Value::makeArrayCopy(arr);
+                }
+                std::sort(arr.begin(), arr.end(), [](const Value& a, const Value& b) {
                     if (a.isNumber() && b.isNumber()) return a.asNumber() < b.asNumber();
                     return a.toString() < b.toString();
                 });

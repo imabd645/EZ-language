@@ -86,37 +86,62 @@ void registerMathBuiltins(RuntimeContext& interp) {
             return Value(dist(ezGetRNG()));
         }));
     
-    // round(x)
+    // round(x) or round(x, digits)
     interp.defineGlobal("round", Value::makeNativeFunction("round", 1,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (args[0].isInteger()) return args[0];
             if (!args[0].isNumber()) {
-                 interp.runtimeError("round() expects number", 0, ""); return Value();
-             }
-            return Value(static_cast<long long>(std::round(args[0].asNumber())));
-        }));
-    
-    // min(a, b)
-    interp.defineGlobal("min", Value::makeNativeFunction("min", 2,
-        [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (!args[0].isNumber() || !args[1].isNumber()) {
-                 interp.runtimeError("min() expects two numbers", 0, ""); return Value();
-             }
-            if (args[0].isInteger() && args[1].isInteger()) {
-                return Value(std::min(args[0].asInteger(), args[1].asInteger()));
+                interp.runtimeError("round() expects number", 0, ""); return Value();
             }
-            return Value(std::min(args[0].asNumber(), args[1].asNumber()));
-        }));
-    
-    // max(a, b)
-    interp.defineGlobal("max", Value::makeNativeFunction("max", 2,
-        [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            if (!args[0].isNumber() || !args[1].isNumber()) {
-                 interp.runtimeError("max() expects two numbers", 0, ""); return Value();
-             }
-            if (args[0].isInteger() && args[1].isInteger()) {
-                return Value(std::max(args[0].asInteger(), args[1].asInteger()));
+            long long digits = 0;
+            if (args.size() >= 2) {
+                if (!args[1].isInteger()) {
+                    interp.runtimeError("round() expects an integer number of digits", 0, ""); return Value();
+                }
+                digits = args[1].asInteger();
             }
-            return Value(std::max(args[0].asNumber(), args[1].asNumber()));
+            if (args[0].isInteger() && digits >= 0) return args[0];
+            const double x = args[0].asNumber();
+            if (digits == 0) return Value(static_cast<long long>(std::round(x)));
+            if (digits > 0) {
+                if (digits > 15 || !std::isfinite(x)) return Value(x);
+                const double scale = std::pow(10.0, static_cast<double>(digits));
+                return Value(std::round(x * scale) / scale);
+            }
+            // Negative digits round to tens, hundreds, ... and stay integers.
+            if (digits < -18) return Value(0LL);
+            const double scale = std::pow(10.0, static_cast<double>(-digits));
+            return Value(static_cast<long long>(std::round(x / scale) * scale));
         }));
+
+    // min(a, b, ...) or min(array); max likewise. All-integer input gives an integer.
+    auto extreme = [](const char* name, bool wantMax) {
+        return [name, wantMax](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
+            std::vector<Value> items;
+            if (args.size() == 1 && args[0].isArray()) items = args[0].asArray().getElementsCopy();
+            else items = args;
+            if (items.empty()) {
+                interp.runtimeError(std::string(name) + "() of an empty array", 0, ""); return Value();
+            }
+            if (items.size() == 1 && !args[0].isArray()) {
+                interp.runtimeError(std::string(name) + "() expects at least two numbers or one array", 0, ""); return Value();
+            }
+            bool allInt = true;
+            for (const auto& v : items) {
+                if (!v.isNumber()) {
+                    interp.runtimeError(std::string(name) + "() expects numbers", 0, ""); return Value();
+                }
+                if (!v.isInteger()) allInt = false;
+            }
+            Value best = items[0];
+            for (size_t i = 1; i < items.size(); ++i) {
+                const bool better = allInt
+                    ? (wantMax ? items[i].asInteger() > best.asInteger() : items[i].asInteger() < best.asInteger())
+                    : (wantMax ? items[i].asNumber() > best.asNumber() : items[i].asNumber() < best.asNumber());
+                if (better) best = items[i];
+            }
+            return allInt ? best : Value(best.asNumber());
+        };
+    };
+    interp.defineGlobal("min", Value::makeNativeFunction("min", 1, extreme("min", false)));
+    interp.defineGlobal("max", Value::makeNativeFunction("max", 1, extreme("max", true)));
 }

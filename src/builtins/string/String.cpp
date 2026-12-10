@@ -222,11 +222,13 @@ void registerStringBuiltins(RuntimeContext& interp) {
         if (curLen >= targetLen || padStr.empty()) return s;
         size_t needed = targetLen - curLen;
         size_t padChars = ez_utf8::lengthChars(padStr);
+        // Whole repeats plus a partial one, computed up front. Re-measuring the
+        // growing padding on every pass was quadratic (a 2e9 target never finished).
         std::string padding;
-        while (ez_utf8::lengthChars(padding) + padChars <= needed) {
-            padding += padStr;
-        }
-        size_t rem = needed - ez_utf8::lengthChars(padding);
+        const size_t whole = needed / padChars;
+        padding.reserve(whole * padStr.size());
+        for (size_t i = 0; i < whole; ++i) padding += padStr;
+        size_t rem = needed - whole * padChars;
         if (rem > 0) {
             size_t cutByte = ez_utf8::charOffsetToByteOffset(padStr, rem);
             padding += padStr.substr(0, cutByte);
@@ -240,7 +242,12 @@ void registerStringBuiltins(RuntimeContext& interp) {
                     interp.runtimeError("padStart() expects (str, targetLength[, padString])", 0, "");
                     return Value();
                 }
-                int target = static_cast<int>(args[1].asNumber());
+                const double wanted = args[1].asNumber();
+                if (!(wanted <= 1e9)) { // also rejects NaN; casting those to int was undefined
+                    interp.throwException("ValueError", "pad target length is too large", 0, "");
+                    return Value();
+                }
+                int target = static_cast<int>(wanted);
                 if (target <= 0) return args[0];
                 std::string pad = (args.size() == 3) ? args[2].toString() : " ";
                 return Value(padHelper(args[0].asString(), static_cast<size_t>(target), pad, true));
@@ -252,7 +259,12 @@ void registerStringBuiltins(RuntimeContext& interp) {
                     interp.runtimeError("padEnd() expects (str, targetLength[, padString])", 0, "");
                     return Value();
                 }
-                int target = static_cast<int>(args[1].asNumber());
+                const double wanted = args[1].asNumber();
+                if (!(wanted <= 1e9)) { // also rejects NaN; casting those to int was undefined
+                    interp.throwException("ValueError", "pad target length is too large", 0, "");
+                    return Value();
+                }
+                int target = static_cast<int>(wanted);
                 if (target <= 0) return args[0];
                 std::string pad = (args.size() == 3) ? args[2].toString() : " ";
                 return Value(padHelper(args[0].asString(), static_cast<size_t>(target), pad, false));
@@ -270,6 +282,11 @@ void registerStringBuiltins(RuntimeContext& interp) {
                     return Value();
                 }
                 const std::string& s = args[0].asString();
+                if (!s.empty() && static_cast<unsigned long long>(count) > (1ULL << 31) / s.size()) {
+                    interp.throwException("ValueError", "repeatStr() result would be larger than 2 GiB", 0, "");
+                    return Value();
+                }
+                if (s.empty()) return Value(std::string());
                 std::string out;
                 out.reserve(s.size() * static_cast<size_t>(count));
                 for (long long i = 0; i < count; ++i) out += s;

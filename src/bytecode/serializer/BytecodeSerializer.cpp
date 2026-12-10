@@ -541,12 +541,14 @@ void BytecodeSerializer::writeFunction(const std::shared_ptr<BytecodeFunction>& 
         if (attributes->unsafe) attributeFlags |= EZ_WARNING_UNSAFE;
         if (attributes->unstable) attributeFlags |= EZ_WARNING_UNSTABLE;
         if (!attributes->platform.empty()) attributeFlags |= EZ_WARNING_PLATFORM;
+        if (attributes->experimental) attributeFlags |= EZ_WARNING_EXPERIMENTAL;
     }
     out.write(reinterpret_cast<const char*>(&attributeFlags), sizeof(attributeFlags));
     writeString(attributes ? attributes->deprecatedMessage : "", out);
     writeString(attributes ? attributes->unsafeReason : "", out);
     writeString(attributes ? attributes->unstableReason : "", out);
     writeString(attributes ? attributes->platform : "", out);
+    writeString(attributes ? attributes->experimentalReason : "", out);
 
     writeChunk(func->chunk, out);
     
@@ -608,7 +610,8 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::readFunction(std::istream&
 
     std::uint8_t attributeFlags = readPod<std::uint8_t>(in, "declaration attribute flags");
     constexpr std::uint8_t knownAttributeFlags = EZ_WARNING_DEPRECATED | EZ_WARNING_UNSAFE |
-                                            EZ_WARNING_UNSTABLE | EZ_WARNING_PLATFORM;
+                                            EZ_WARNING_UNSTABLE | EZ_WARNING_PLATFORM |
+                                            EZ_WARNING_EXPERIMENTAL;
     if ((attributeFlags & ~knownAttributeFlags) != 0) {
         throw std::runtime_error("Corrupt bytecode: unknown declaration attribute flag");
     }
@@ -616,6 +619,7 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::readFunction(std::istream&
     std::string unsafeReason = readString(in);
     std::string unstableReason = readString(in);
     std::string platform = readString(in);
+    std::string experimentalReason = readString(in);
     if (attributeFlags != 0) {
         func->attributes = std::make_shared<DeclarationMetadata>();
         func->attributes->deprecated = (attributeFlags & EZ_WARNING_DEPRECATED) != 0;
@@ -625,6 +629,8 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::readFunction(std::istream&
         func->attributes->unstable = (attributeFlags & EZ_WARNING_UNSTABLE) != 0;
         func->attributes->unstableReason = std::move(unstableReason);
         func->attributes->platform = std::move(platform);
+        func->attributes->experimental = (attributeFlags & EZ_WARNING_EXPERIMENTAL) != 0;
+        func->attributes->experimentalReason = std::move(experimentalReason);
         if ((attributeFlags & EZ_WARNING_PLATFORM) != 0 && func->attributes->platform.empty()) {
             throw std::runtime_error("Corrupt bytecode: platform attribute has no platform name");
         }

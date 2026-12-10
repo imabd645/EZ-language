@@ -170,8 +170,14 @@ void ezReapDeadFileStreams() {
 bool ezGetFileStream(const std::shared_ptr<EZInstance>& inst,
                      std::shared_ptr<std::fstream>& outFs,
                      std::shared_ptr<std::mutex>& outMutex) {
-    outFs = getStream(inst.get(), &outMutex);
-    return outFs != nullptr;
+    std::shared_ptr<FileIoOrder> order;
+    outFs = getStream(inst.get(), &order);
+    if (!outFs || !order) return false;
+    // Aliasing ctor: callers (Net.cpp) keep a std::mutex handle, while the
+    // FileIoOrder that owns it stays alive. The async worker holds order->m for
+    // the whole job, so locking it still excludes in-flight File operations.
+    outMutex = std::shared_ptr<std::mutex>(order, &order->m);
+    return true;
 }
 void registerFileBuiltins(RuntimeContext& interp) {
 auto fileClass = std::make_shared<EZClass>("File");

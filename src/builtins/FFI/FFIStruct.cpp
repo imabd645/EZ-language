@@ -1,5 +1,7 @@
 #include "FFIInternal.h"
 #include <cstring>
+#include <cmath>
+#include <limits>
 
 // ============================================================================
 // Struct layout: size/alignment computation, packing EZ values into a buffer
@@ -37,6 +39,25 @@ static bool alignStructOffset(size_t offset, size_t alignment, size_t& aligned) 
     if (offset > std::numeric_limits<size_t>::max() - padding) return false;
     aligned = offset + padding;
     return true;
+}
+
+// Integer fields accept anything that fits the field's width as either signed or
+// unsigned (so -1 and 0xFFFFFFFF both fit "u32"), but not values that fit
+// neither, which used to wrap silently.
+static bool structIntegerFits(const Value& val, int64_t lo, uint64_t hi) {
+    if (!val.isNumber()) return true; // non-numbers keep the legacy "write 0"
+    int64_t v;
+    if (val.isInteger()) {
+        v = val.asInteger();
+    } else {
+        const double d = val.asFloat();
+        if (!std::isfinite(d) || std::trunc(d) != d ||
+            d < static_cast<double>(std::numeric_limits<int64_t>::min()) ||
+            d >= -static_cast<double>(std::numeric_limits<int64_t>::min())) return false;
+        v = static_cast<int64_t>(d);
+    }
+    if (v < 0) return v >= lo;
+    return static_cast<uint64_t>(v) <= hi;
 }
 
 static bool parseStructType(const std::string& type, size_t& size, size_t& align) {
@@ -148,6 +169,19 @@ void registerFFIStruct(RuntimeContext& interp) {
                 const auto& field = layout.fields[i];
                 Value val = valuesArray[i];
                 uint8_t* ptr = base + field.offset;
+
+                {
+                    int64_t lo = 0; uint64_t hi = 0; bool checked = true;
+                    if (field.type == "i8" || field.type == "u8")        { lo = INT8_MIN;  hi = UINT8_MAX; }
+                    else if (field.type == "i16" || field.type == "u16") { lo = INT16_MIN; hi = UINT16_MAX; }
+                    else if (field.type == "i32" || field.type == "u32") { lo = INT32_MIN; hi = UINT32_MAX; }
+                    else checked = false;
+                    if (checked && !structIntegerFits(val, lo, hi)) {
+                        interp.runtimeError("os_struct_pack: value " + val.toString() + " for field " +
+                                            std::to_string(i) + " does not fit in '" + field.type + "'", 0, "");
+                        return Value();
+                    }
+                }
                 
                 if (field.type == "i8" || field.type == "u8") {
                     writeStructValue(ptr, static_cast<uint8_t>(val.isNumber() ? val.asNumber() : 0));

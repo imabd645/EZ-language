@@ -93,7 +93,7 @@ static bool ffiIntegerValue(const Value& value, int64_t& result) {
     }
     if (!value.isFloat()) return false;
     const double number = value.asFloat();
-    if (!std::isfinite(number) ||
+    if (!std::isfinite(number) || std::trunc(number) != number ||
         number < static_cast<double>(std::numeric_limits<int64_t>::min()) ||
         number >= -static_cast<double>(std::numeric_limits<int64_t>::min())) {
         return false;
@@ -155,7 +155,10 @@ static bool ffiStoreArgument(const Value& value, FfiArgKind kind, FfiArgSlot& sl
                 slot.ptr = value.asBuffer().data();
                 return true;
             }
-            if (!ffiIntegerValue(value, integer) || integer < 0) return false;
+            // Negative integers wrap to the matching address, the same way
+            // os_pointer(), callback returns and struct fields treat them. This
+            // keeps sentinels such as (void*)-1 passable.
+            if (!ffiIntegerValue(value, integer)) return false;
             slot.ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(integer));
             return true;
     }

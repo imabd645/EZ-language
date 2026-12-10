@@ -98,6 +98,7 @@ void ffiGetLibraryStats(size_t& libraryCount, size_t& referenceCount) {
 //   - access fully inside a tracked os_alloc block  -> allowed
 //   - access starts inside a tracked block but runs past its end -> REJECTED
 //     (the overflow we want to stop)
+//   - base inside a tracked block but base+offset leaves it -> REJECTED
 //   - access not inside any tracked block           -> allowed (raw FFI pointer)
 // Returns false (after raising a runtime error) only for the overflow/overflowed
 // -address cases.
@@ -110,6 +111,21 @@ bool ffiBoundsCheck(RuntimeContext& interp, uintptr_t base, size_t offset, size_
     }
     std::lock_guard<std::mutex> lock(g_ffiAllocsMutex);
     if (g_ffiAllocs.empty()) return true;
+    // A pointer derived from a managed block must stay inside that block: with
+    // base inside one, base+offset jumping past its end into raw memory is the same
+    // overflow as running off the end, and used to be allowed.
+    {
+        auto bit = g_ffiAllocs.upper_bound(base);
+        if (bit != g_ffiAllocs.begin()) {
+            --bit;
+            uintptr_t baseStart = bit->first;
+            uintptr_t baseEnd   = baseStart + bit->second;
+            if (base >= baseStart && base < baseEnd && (addr < baseStart || end > baseEnd)) {
+                interp.runtimeError("FFI out-of-bounds access on managed allocation", 0, "");
+                return false;
+            }
+        }
+    }
     auto it = g_ffiAllocs.upper_bound(addr); // first block with start > addr
     if (it == g_ffiAllocs.begin()) return true; // addr below all managed blocks
     --it;

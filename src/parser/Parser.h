@@ -3,6 +3,7 @@
 
 #include <vector>
 #include <string>
+#include <unordered_set>
 #include <stdexcept>
 #include "lexer/Token.h"
 #include "ast/AST.h"
@@ -26,6 +27,9 @@ private:
     ASTArena& arena;
     size_t current = 0;
     bool hadError = false;
+    // Names the program declared itself (tasks), so a user-defined decorator named
+    // like a built-in attribute (@deprecated, @unsafe, ...) is not taken over.
+    std::unordered_set<std::string> shadowedAttributeNames;
 
     int currentDepth = 0;
     static constexpr int MAX_DEPTH = 100;

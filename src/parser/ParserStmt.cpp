@@ -15,7 +15,8 @@ static const char* kStatementKeywords[] = {
 };
 
 static bool applyDeclarationAttribute(ExprPtr expression,
-                                      std::shared_ptr<DeclarationMetadata>& attributes) {
+                                      std::shared_ptr<DeclarationMetadata>& attributes,
+                                      const std::unordered_set<std::string>& shadowed) {
     std::string name;
     std::vector<ExprPtr> arguments;
     bool called = false;
@@ -34,6 +35,9 @@ static bool applyDeclarationAttribute(ExprPtr expression,
         name != "nodiscard" && name != "throws" && name != "platform") {
         return false;
     }
+    // A task or import with the same name earlier in the file is the program's own
+    // decorator, which must keep working as it did before these attributes existed.
+    if (shadowed.count(name)) return false;
 
     auto stringArgument = [&](size_t index, std::string& value) {
         if (index >= arguments.size()) return false;
@@ -255,7 +259,7 @@ StmtPtr Parser::statement() {
             }
         }
         
-        if (!isBuiltin && applyDeclarationAttribute(decExpr, attributes)) {
+        if (!isBuiltin && applyDeclarationAttribute(decExpr, attributes, shadowedAttributeNames)) {
             isBuiltin = true;
         }
         if (!isBuiltin) {
@@ -548,6 +552,7 @@ StmtPtr Parser::taskStatement(bool isAsync) {
     advance();
     Token nameToken = previous();
     std::string name = nameToken.lexeme;
+    shadowedAttributeNames.insert(name);
     
     std::vector<std::string> typeParams;
     if (match(TokenType::LBRACKET)) {
@@ -1072,6 +1077,7 @@ StmtPtr Parser::useStatement() {
                 localName = consume(TokenType::IDENTIFIER, "Expected local alias after 'as'").lexeme;
             }
             imports.emplace_back(name.lexeme, localName);
+            shadowedAttributeNames.insert(localName);
         } while (match(TokenType::COMMA));
         consume(TokenType::RBRACE, "Expected '}' after import list");
         if (peek().lexeme != "from") {
@@ -1279,7 +1285,7 @@ StmtPtr Parser::modelStatement() {
                     auto varExpr = std::get<IdentifierExpr*>(decExpr->variant);
                     if (varExpr->name == "cached") { methodCached = true; isBuiltin = true; }
                 }
-                if (!isBuiltin && applyDeclarationAttribute(decExpr, methodAttributes)) {
+                if (!isBuiltin && applyDeclarationAttribute(decExpr, methodAttributes, shadowedAttributeNames)) {
                     isBuiltin = true;
                 }
                 if (!isBuiltin) methodUserDecorators.push_back(decExpr);

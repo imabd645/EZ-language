@@ -1,0 +1,18 @@
+# Regression: issuing an async File op must not block the caller while an
+# earlier op on the same File is still running. Driven by file_async_nonblocking.sh,
+# which supplies the FIFO ("ff") and releases the blocked reader.
+f = File("ff", "rw", true)
+a = f.readLine()              # worker blocks in readLine until data arrives
+await waitAsync(200)          # let the worker start and take its turn
+t0 = clock()
+b = f.tell()                  # must only enqueue
+elapsed = clock() - t0
+out "first: " + str(await a)
+await b
+await f.close()
+when elapsed < 500 {
+    out "PASS: second op issued in " + str(elapsed) + "ms while first was blocked"
+} other {
+    out "FAIL: issuing second op blocked the caller for " + str(elapsed) + "ms"
+    exit(1)
+}

@@ -1,0 +1,245 @@
+# test_file_edge_cases.ez
+# Edge cases and regressions for the native File class (sync + async) and
+# fetch() streaming into a File. Prints a summary and a nonzero failure count.
+
+passed = 0
+failed = 0
+
+task check(label, actual, expected) {
+    when str(actual) == str(expected) {
+        passed = passed + 1
+    } other {
+        out "  FAIL: " + label
+        out "    expected: " + str(expected)
+        out "    got:      " + str(actual)
+        failed = failed + 1
+    }
+}
+
+# Runs fn and returns the exception type name it raised, or "none".
+task raises(fn) {
+    kind = "none"
+    try { fn() }
+    catch (ValueError e) { kind = "ValueError" }
+    catch (TypeError e) { kind = "TypeError" }
+    catch (FileNotFoundError e) { kind = "FileNotFoundError" }
+    catch (IOError e) { kind = "IOError" }
+    catch (e) { kind = "other" }
+    give kind
+}
+
+task rep(s, n) { give s * n }
+
+P = "_edge_tmp.txt"
+try { File.remove(P) } catch (e) {}
+
+out "--- 1. tell/seek/read positions ---"
+f = File(P, "w")
+f.write("hello world")
+check("tell after write", f.tell(), 11)
+f.close()
+
+f = File(P, "r")
+check("tell at start", f.tell(), 0)
+check("read(0) is empty", f.read(0), "")
+check("read(5)", f.read(5), "hello")
+check("tell after read(5)", f.tell(), 5)
+check("readAll rest", f.readAll(), " world")
+check("eof after readAll", f.eof(), true)
+check("tell after reading to EOF", f.tell(), 11)
+check("seek back works after EOF", f.seek(0), true)
+check("eof cleared by seek", f.eof(), false)
+check("read after seek", f.read(5), "hello")
+f.seek(1000)
+check("read past EOF is empty", f.read(10), "")
+f.close()
+
+out "--- 2. line reading ---"
+f = File(P, "w"); f.write("a\nb\nlast"); f.close()
+f = File(P, "r")
+check("line 1", f.readLine(), "a")
+check("line 2", f.readLine(), "b")
+check("last line without newline", f.readLine(), "last")
+check("nil at EOF", f.readLine(), nil)
+check("nil again at EOF", f.readLine(), nil)
+f.close()
+
+f = File(P, "w"); f.close()
+f = File(P, "r")
+check("readLine on empty file", f.readLine(), nil)
+check("readAll on empty file", f.readAll(), "")
+check("size of empty file", f.size(), 0)
+f.close()
+
+out "--- 3. mode enforcement ---"
+f = File(P, "w")
+check("read on w", raises(|| { f.read(1) }), "ValueError")
+check("readLine on w", raises(|| { f.readLine() }), "ValueError")
+check("readAll on w", raises(|| { f.readAll() }), "ValueError")
+f.close()
+f = File(P, "r")
+check("write on r", raises(|| { f.write("x") }), "ValueError")
+check("writeLine on r", raises(|| { f.writeLine("x") }), "ValueError")
+f.close()
+check("invalid mode", raises(|| { File(P, "zz") }), "ValueError")
+check("missing file r", raises(|| { File("no_such_dir/x", "r") }), "FileNotFoundError")
+check("rw on missing file", raises(|| { File("no_such_file_rw.txt", "rw") }), "FileNotFoundError")
+check("bad path type", raises(|| { File(1, "r") }), "TypeError")
+check("bad mode type", raises(|| { File(P, 1) }), "TypeError")
+check("bad async flag type", raises(|| { File(P, "r", 1) }), "TypeError")
+check("too few args", raises(|| { File(P) }), "TypeError")
+
+out "--- 4. argument validation ---"
+f = File(P, "w")
+check("write non-string", raises(|| { f.write(5) }), "TypeError")
+check("writeLine non-string", raises(|| { f.writeLine(nil) }), "TypeError")
+f.close()
+f = File(P, "r")
+check("read negative", raises(|| { f.read(-1) }), "ValueError")
+check("read string", raises(|| { f.read("a") }), "TypeError")
+check("read huge on tiny file", f.read(1000000000000), "")
+check("seek string", raises(|| { f.seek("a") }), "TypeError")
+f.close()
+
+out "--- 5. closed-file behaviour ---"
+f = File(P, "w")
+check("isOpen true", f.isOpen(), true)
+check("close", f.close(), true)
+check("isOpen false", f.isOpen(), false)
+check("double close is harmless", f.close(), true)
+check("eof on closed", f.eof(), true)
+check("write after close", raises(|| { f.write("x") }), "ValueError")
+check("read after close", raises(|| { f.read(1) }), "ValueError")
+check("tell after close", raises(|| { f.tell() }), "ValueError")
+check("seek after close", raises(|| { f.seek(0) }), "ValueError")
+check("flush after close", raises(|| { f.flush() }), "ValueError")
+check("size after close", raises(|| { f.size() }), "ValueError")
+
+out "--- 6. append / rw / size ---"
+f = File(P, "w"); f.write("abc"); f.close()
+f = File(P, "a"); f.write("def"); check("size sees unflushed append", f.size(), 6); f.close()
+f = File(P, "r"); check("append result", f.readAll(), "abcdef"); f.close()
+f = File(P, "rw")
+check("rw read", f.read(3), "abc")
+f.seek(0)
+f.write("XYZ")
+f.flush()
+f.seek(0)
+check("rw overwrite", f.readAll(), "XYZdef")
+f.close()
+check("File.size static", File.size(P), 6)
+check("File.exists", File.exists(P), true)
+check("File.remove true", File.remove(P), true)
+check("File.remove already gone", File.remove(P), false)
+check("File.exists gone", File.exists(P), false)
+check("File.size missing", raises(|| { File.size(P) }), "IOError")
+
+out "--- 7. utf-8 and large data ---"
+f = File(P, "w"); f.write("héllo 世界"); f.close()
+f = File(P, "r")
+check("utf8 size is bytes", f.size(), 13)
+check("utf8 roundtrip", f.readAll(), "héllo 世界")
+f.close()
+
+chunk = rep("0123456789abcdef", 65536)     # 1 MiB
+big = ""
+repeat i = 1 to 5 { big = big + chunk }
+f = File(P, "wb"); f.write(big); f.close()
+f = File(P, "rb")
+check("5 MiB size", f.size(), 5242880)
+total = 0
+part = f.read(1048576)
+while len(part) > 0 { total = total + len(part)  part = f.read(1048576) }
+check("5 MiB chunked read", total, 5242880)
+f.close()
+
+out "--- 8. rename ---"
+Q = "_edge_tmp2.txt"
+try { File.remove(Q) } catch (e) {}
+f = File(Q, "w"); f.write("old"); f.close()
+f = File(P, "w"); f.write("new"); f.close()
+check("rename replaces", File.rename(P, Q), true)
+f = File(Q, "r"); check("renamed content", f.readAll(), "new"); f.close()
+check("source gone after rename", File.exists(P), false)
+File.remove(Q)
+
+out "--- 9. async ordering and mixed ops ---"
+f = File(P, "w", true)
+ps = []
+repeat i = 0 to 499 { push(ps, f.writeLine("line" + str(i))) }
+repeat j = 0 to 499 { await ps[j] }
+await f.close()
+f = File(P, "r")
+ok = true
+repeat i = 0 to 499 {
+    l = f.readLine()
+    when l != "line" + str(i) { ok = false }
+}
+f.close()
+check("500 unawaited writeLines land in order", ok, true)
+
+f = File(P, "rw", true)
+w = f.write("0123456789")
+s = f.seek(0)
+r = f.read(4)
+t = f.tell()
+await w
+await s
+check("async read after seek", await r, "0123")
+check("async tell", await t, 4)
+await f.close()
+
+out "--- 10. async close semantics ---"
+f = File(P, "w", true)
+f.write("data")
+c = f.close()
+check("isOpen false immediately after async close", f.isOpen(), false)
+check("write after async close", raises(|| { f.write("x") }), "ValueError")
+await c
+f = File(P, "r")
+check("async close flushed pending write", f.readAll(), "data")
+f.close()
+
+out "--- 11. async doesn't block the caller ---"
+f = File(P, "w", true)
+payload = rep(chunk, 32)          # 32 MiB
+first = f.write(payload)
+t0 = clock()
+second = f.writeLine("tail")
+elapsed = clock() - t0
+await first
+await second
+await f.close()
+check("issuing 2nd op while 1st runs takes < 50ms", elapsed < 50, true)
+
+out "--- 12. many files at once ---"
+names = []
+fs = []
+repeat i = 0 to 39 {
+    n = "_edge_many_" + str(i) + ".txt"
+    push(names, n)
+    push(fs, File(n, "w", true))
+}
+pend = []
+repeat i = 0 to 39 {
+    repeat k = 0 to 49 { push(pend, fs[i].writeLine("f" + str(i) + "-" + str(k))) }
+}
+repeat q = 0 to len(pend) - 1 { await pend[q] }
+repeat i = 0 to 39 { await fs[i].close() }
+allOk = true
+repeat i = 0 to 39 {
+    g = File(names[i], "r")
+    first = g.readLine()
+    n = 1
+    while g.readLine() != nil { n = n + 1 }
+    g.close()
+    when first != "f" + str(i) + "-0" or n != 50 { allOk = false }
+    File.remove(names[i])
+}
+check("40 files x 50 async lines", allOk, true)
+
+try { File.remove(P) } catch (e) {}
+
+out ""
+out "Results: " + str(passed) + " passed, " + str(failed) + " failed"
+when failed > 0 { exit(1) }

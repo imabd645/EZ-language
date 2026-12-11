@@ -12,6 +12,9 @@
 #include "runtime/SecurityPolicy.h"
 #include <filesystem>
 #include <vector>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
 
 
 // which closes the handle -- so an unreferenced File now closes itself.
@@ -23,9 +26,13 @@ static std::mutex g_fileMtx;
 // lines out of order). Each operation takes a ticket when it is issued and waits
 // for its turn on the worker thread.
 struct FileIoOrder {
+    // `m` is held by the worker for the whole of its job (so it also excludes
+    // other users of the stream, e.g. fetch() streaming into the File), which
+    // means the issuing thread must never take it. Tickets are therefore handed
+    // out from a lock-free counter; `m` only guards `serving` for the cv.
     std::mutex m;
     std::condition_variable cv;
-    uint64_t next = 0;
+    std::atomic<uint64_t> next{0};
     uint64_t serving = 0;
 };
 
@@ -86,6 +93,13 @@ static std::string readUpTo(std::istream& in, size_t n) {
     return out;
 }
 
+// tellg() fails (returns -1) whenever eofbit/failbit is set -- which is exactly
+// the state after reading to the end. Ask the buffer instead: it does not depend
+// on the stream's error state and reports the position shared by get and put.
+static long long streamTell(std::fstream& s) {
+    return static_cast<long long>(s.rdbuf()->pubseekoff(0, std::ios::cur));
+}
+
 static bool isFileAsync(const std::shared_ptr<EZInstance>& inst) {
     Value v = inst->getProperty("_async");
     return v.isBool() && v.asBool();
@@ -111,10 +125,7 @@ static Value runFileAsync(std::shared_ptr<std::fstream> fs,
     work->req.data = work;
     work->fs = std::move(fs);
     work->ioMutex = std::move(ioMutex);
-    {
-        std::lock_guard<std::mutex> lk(work->ioMutex->m);
-        work->ticket = work->ioMutex->next++;
-    }
+    work->ticket = work->ioMutex->next.fetch_add(1);
     work->workFn = std::move(workFn);
     work->fut = fut;
 
@@ -341,14 +352,11 @@ auto fileClass = std::make_shared<EZClass>("File");
             }
             if (isFileAsync(instance)) {
                 return runFileAsync(fs, ioMtx, [](std::fstream& s) -> Value {
-                    std::stringstream ss;
-                    ss << s.rdbuf();
-                    return Value(ss.str());
+                    return Value(readUpTo(s, SIZE_MAX));
                 });
             }
-            std::stringstream ss;
-            ss << fs->rdbuf();
-            return Value(ss.str());
+            // readUpTo() reads through the stream, so eof() reports true after.
+            return Value(readUpTo(*fs, SIZE_MAX));
         }));
 
     // File.write(data) -> true (or Future in async mode)
@@ -452,10 +460,10 @@ auto fileClass = std::make_shared<EZClass>("File");
             }
             if (isFileAsync(instance)) {
                 return runFileAsync(fs, ioMtx, [](std::fstream& s) -> Value {
-                    return Value(static_cast<long long>(s.tellg()));
+                    return Value(streamTell(s));
                 });
             }
-            return Value(static_cast<long long>(fs->tellg()));
+            return Value(streamTell(*fs));
         }));
 
     // File.isOpen() -> bool

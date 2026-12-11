@@ -38,6 +38,14 @@ public:
     mutable std::shared_mutex slotMutex;
     std::atomic<bool> globalSlotsNeedSynchronization{false};
 
+    // Set by the first VM that populates this environment with the builtins.
+    // Every spawn()/async worker VM shares the environment, which already holds
+    // them; re-registering from each worker re-ran every register*Builtins() on
+    // the new thread, racing on process-wide state (e.g. the g_* class
+    // shared_ptrs in Sockets.cpp) and replacing the builtin objects the other
+    // threads were using.
+    std::atomic<bool> builtinsRegistered{false};
+
     // Must be enabled before another VM can access this environment from a
     // concurrent thread. Runtime thread/task launch paths call this before
     // starting or scheduling that work.

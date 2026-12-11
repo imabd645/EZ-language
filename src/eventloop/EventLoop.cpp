@@ -38,13 +38,16 @@ void EventLoop::asyncCallback(uv_async_t* handle) {
     }
 
     // After processing tasks, evaluate if we should stop the libuv loop
+    // One snapshot under the lock -- see the matching comment in run().
     bool hasTasks = false;
+    bool idle = false;
     {
         std::lock_guard<std::mutex> lock(loop->queueMutex);
         hasTasks = !loop->taskQueue.empty();
+        idle = (loop->pendingIoCount == 0);
     }
-    
-    if (!hasTasks && loop->pendingIoCount == 0) {
+
+    if (!hasTasks && idle) {
         uv_stop(uv_default_loop());
     }
 }
@@ -87,13 +90,21 @@ void EventLoop::run() {
 
     while (!stopRequested) {
         asyncCallback(&asyncTaskHandle);
+        // Decide whether to exit from ONE consistent snapshot. pendingIoCount is
+        // guarded by queueMutex, and a worker does pushTask() and then release():
+        // reading the counter outside the lock (and after a separate queue check)
+        // could see "queue empty" from before the push and "count == 0" from
+        // after the release, and exit with that task still queued -- dropping
+        // the continuation of an awaited spawn().
         bool hasTasks = false;
+        bool idle = false;
         {
             std::lock_guard<std::mutex> lock(queueMutex);
             hasTasks = !taskQueue.empty();
+            idle = (pendingIoCount == 0);
         }
-        
-        if (!hasTasks && pendingIoCount == 0) {
+
+        if (!hasTasks && idle) {
             break;
         }
 

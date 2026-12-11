@@ -67,6 +67,7 @@ BytecodeVM::BytecodeVM(size_t stackSize)
     frames.reserve(1024);
     frameUpvalues.reserve(1024);
     globalEnv = std::make_shared<Environment>();
+    globalEnv->builtinsRegistered.store(true, std::memory_order_release);
         initBuiltins();
 }
 
@@ -77,7 +78,11 @@ BytecodeVM::BytecodeVM(std::shared_ptr<Environment> globalEnv_, size_t stackSize
     stackTop = stack.data();
     frames.reserve(1024);
     frameUpvalues.reserve(1024);
+    // Only the VM that first populates a shared environment registers the
+    // builtins; workers reuse them (see Environment::builtinsRegistered).
+    if (!globalEnv->builtinsRegistered.exchange(true, std::memory_order_acq_rel)) {
         initBuiltins();
+    }
 }
 
 BytecodeVM::~BytecodeVM() {

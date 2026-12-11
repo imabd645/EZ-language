@@ -119,6 +119,15 @@ struct EZFuture {
         for (auto& cb : callbacks) if (cb) cb();
     }
 
+    // Cheap pre-check for the interpreter's per-instruction poll. An exchange()
+    // is a locked read-modify-write (a full barrier), so doing it on every
+    // bytecode made spawned tasks ~1.8x slower and bounced this cache line
+    // between cores. A relaxed load is a plain read; only when it is set do we
+    // pay for takeCancellationRequest().
+    bool cancellationSignalled() const {
+        return cancellationRequested.load(std::memory_order_relaxed);
+    }
+
     bool takeCancellationRequest() {
         return cancellationRequested.exchange(false, std::memory_order_acq_rel);
     }

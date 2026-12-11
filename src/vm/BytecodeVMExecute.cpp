@@ -306,7 +306,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
             throwException("SecurityError", "Instruction limit exceeded (CPU budget exhausted)", 0, ""); \
             goto handle_vm_fault; \
         } \
-        if (__builtin_expect(taskFuture && taskFuture->takeCancellationRequest(), 0)) { \
+        if (__builtin_expect(taskFuture && taskFuture->cancellationSignalled() && taskFuture->takeCancellationRequest(), 0)) { \
             throwException("Cancelled", "Task was cancelled", 0, ""); \
             goto handle_vm_fault; \
         } \
@@ -329,7 +329,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
             throwException("SecurityError", "Instruction limit exceeded (CPU budget exhausted)", 0, ""); \
             goto handle_vm_fault; \
         } \
-        if (taskFuture && taskFuture->takeCancellationRequest()) { \
+        if (taskFuture && taskFuture->cancellationSignalled() && taskFuture->takeCancellationRequest()) { \
             throwException("Cancelled", "Task was cancelled", 0, ""); \
             goto handle_vm_fault; \
         } \

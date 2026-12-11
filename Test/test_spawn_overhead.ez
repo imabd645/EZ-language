@@ -1,0 +1,54 @@
+# Regression: a spawned task must run the same bytecode at about the same speed
+# as the main thread. The VM used to do an atomic exchange() on the task's future
+# for EVERY instruction (cancellation poll), making spawned work ~1.8x slower.
+# Best-of-3 and a generous bound keep this stable on a noisy CI machine.
+
+task work(n) {
+    s = 0
+    i = 0
+    while i < n { s = s + (i % 7) * 2  i = i + 1 }
+    give s
+}
+
+N = 5000000
+task bestDirect() {
+    best = 1000000000
+    repeat k = 1 to 3 {
+        t0 = clock(); work(N); d = clock() - t0
+        when d < best { best = d }
+    }
+    give best
+}
+task bestSpawned() {
+    best = 1000000000
+    repeat k = 1 to 3 {
+        t0 = clock(); await spawn(work, N); d = clock() - t0
+        when d < best { best = d }
+    }
+    give best
+}
+
+direct = bestDirect()
+spawned = bestSpawned()
+ratio = spawned / direct
+out "direct " + str(direct) + " ms, spawned " + str(spawned) + " ms, ratio " + str(ratio)
+when ratio < 1.5 {
+    out "PASS: spawned task runs within 1.5x of the main thread"
+} other {
+    out "FAIL: spawned task is " + str(ratio) + "x slower than the main thread"
+    exit(1)
+}
+
+# Cancellation must still stop a spinning task promptly after the cheaper poll.
+task spin() { i = 0  while true { i = i + 1 } }
+f = spawn(spin)
+await waitAsync(50)
+cancel(f)
+r = "none"
+try { await f } catch (e) { r = "cancelled" }
+when r == "cancelled" {
+    out "PASS: cancel() still stops a spinning task"
+} other {
+    out "FAIL: spinning task was not cancelled"
+    exit(1)
+}

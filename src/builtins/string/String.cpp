@@ -203,16 +203,26 @@ void registerStringBuiltins(RuntimeContext& interp) {
                 if (!args[1].isNumber()) { interp.runtimeError("substring() start must be number", 0, ""); return Value(); }
                 
                 std::string s = args[0].asString();
-                int totalChars = (int)ez_utf8::lengthChars(s);
-                int start = (int)args[1].asNumber();
-                int len = (args.size() == 3 && args[2].isNumber()) ? (int)args[2].asNumber() : totalChars - start;
-                
+                // Do the arithmetic in long long and clamp the doubles first: casting
+                // an out-of-range double to int is undefined, and `totalChars - start`
+                // overflowed for start == INT_MIN.
+                auto clampLL = [](double d) -> long long {
+                    if (d != d) return 0;
+                    if (d >= 9.2e18) return 9200000000000000000LL;
+                    if (d <= -9.2e18) return -9200000000000000000LL;
+                    return static_cast<long long>(d);
+                };
+                const long long totalChars = static_cast<long long>(ez_utf8::lengthChars(s));
+                long long start = clampLL(args[1].asNumber());
+                long long len = (args.size() == 3 && args[2].isNumber()) ? clampLL(args[2].asNumber()) : totalChars - (start < 0 ? 0 : start);
+
                 if (start < 0) start = 0;
                 if (start > totalChars) return Value("");
                 if (len < 0) len = 0;
+                if (len > totalChars - start) len = totalChars - start;
                 
-                size_t byteStart = ez_utf8::charOffsetToByteOffset(s, start);
-                size_t byteEnd = ez_utf8::charOffsetToByteOffset(s, start + len);
+                size_t byteStart = ez_utf8::charOffsetToByteOffset(s, static_cast<size_t>(start));
+                size_t byteEnd = ez_utf8::charOffsetToByteOffset(s, static_cast<size_t>(start + len));
                 
                 return Value(s.substr(byteStart, byteEnd - byteStart));
             }));
@@ -282,8 +292,10 @@ void registerStringBuiltins(RuntimeContext& interp) {
                     return Value();
                 }
                 const std::string& s = args[0].asString();
-                if (!s.empty() && static_cast<unsigned long long>(count) > (1ULL << 31) / s.size()) {
-                    interp.throwException("ValueError", "repeatStr() result would be larger than 2 GiB", 0, "");
+                // Same 64 MiB bound as the `*` operator; 2 GiB let one call take the
+                // process down with an out-of-memory kill.
+                if (!s.empty() && static_cast<unsigned long long>(count) > (64ULL << 20) / s.size()) {
+                    interp.throwException("ValueError", "repeatStr() result would be larger than 64 MiB", 0, "");
                     return Value();
                 }
                 if (s.empty()) return Value(std::string());

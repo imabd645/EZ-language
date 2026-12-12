@@ -1,0 +1,78 @@
+# Regressions found by calling builtins with hostile arguments under ASAN + UBSan.
+#  - native METHODS (Atomic, Channel, ...) were arity-checked without counting `self`,
+#    so `a.set()` / `Atomic()` read args[1] past the end of the argument vector
+#  - range() / repeatStr() could be asked for gigabytes in a single call
+#  - range() rounded integers above 2^53 through a double
+#  - substring(), b64url_encode(), DateTime() hit signed-overflow / bad float casts
+
+passed = 0
+failed = 0
+task check(label, actual, expected) {
+    when str(actual) == str(expected) { passed = passed + 1 } other {
+        out "  FAIL: " + label
+        out "    expected: " + str(expected)
+        out "    got:      " + str(actual)
+        failed = failed + 1
+    }
+}
+# Name of the exception type raised by fn, or "none".
+task raises(fn) {
+    kind = "none"
+    try { fn() }
+    catch (ValueError e) { kind = "ValueError" }
+    catch (TypeError e) { kind = "TypeError" }
+    catch (e) { kind = "other" }
+    give kind
+}
+
+out "--- native method arity ---"
+check("Atomic() defaults to 0", Atomic().get(), 0)
+check("Atomic(5)", Atomic(5).get(), 5)
+check("Atomic.set()    needs an argument", raises(|| { Atomic(5).set() }), "other")
+check("Atomic.add()    needs an argument", raises(|| { Atomic(5).add() }), "other")
+check("Atomic.sub()    needs an argument", raises(|| { Atomic(5).sub() }), "other")
+check("Channel.send()  needs an argument", raises(|| { Channel().send() }), "other")
+a = Atomic(1)
+a.add(2)
+check("Atomic.add(2) still works", a.get(), 3)
+ch = Channel()
+ch.send(7)
+check("Channel send/receive still works", ch.receive(), 7)
+
+out "--- range() ---"
+check("range(0,5)", range(0, 5), [0, 1, 2, 3, 4])
+check("range(5,0,-2)", range(5, 0, -2), [5, 3, 1])
+check("range(3,3) empty", range(3, 3), [])
+check("range(0,2147483647) refused", raises(|| { range(0, 2147483647) }), "ValueError")
+check("range(INT64 MIN..MAX) refused", raises(|| { range(-9223372036854775808, 9223372036854775807) }), "ValueError")
+check("range near INT64_MAX is exact", range(9223372036854775805, 9223372036854775807), [9223372036854775805, 9223372036854775806])
+check("range step 0", raises(|| { range(0, 5, 0) }), "other")
+
+out "--- repeatStr() ---"
+check("repeatStr basic", repeatStr("ab", 3), "ababab")
+check("repeatStr 2e9 refused", raises(|| { repeatStr("a", 2000000000) }), "ValueError")
+check("repeatStr negative", raises(|| { repeatStr("a", -1) }), "ValueError")
+check("repeatStr huge float", raises(|| { repeatStr("a", 1e308) }), "ValueError")
+
+out "--- substring() ---"
+check("substring(hello,1,3)", substring("hello", 1, 3), "ell")
+check("substring utf-8", substring("héllo", 1, 2), "él")
+check("substring negative start", substring("hello", -5), "hello")
+check("substring INT_MIN start", substring("hello", -2147483648), "hello")
+check("substring huge len", substring("hello", 0, 1e308), "hello")
+check("substring huge start", substring("hello", 1e308), "")
+
+out "--- base64url ---"
+check("b64url_encode long input", b64url_encode("hello world! this is a longer string"), "aGVsbG8gd29ybGQhIHRoaXMgaXMgYSBsb25nZXIgc3RyaW5n")
+check("b64url roundtrip", b64url_decode(b64url_encode("any carnal pleas")), "any carnal pleas")
+
+out "--- DateTime() ---"
+check("DateTime(2024,2,29).year", DateTime(2024, 2, 29).year(), 2024)
+check("DateTime h:m:s", DateTime(2024, 1, 1, 12, 30, 0).hour(), 12)
+check("DateTime INT_MIN year", raises(|| { DateTime(-2147483648, 1, 1) }), "ValueError")
+check("DateTime 1e308 year", raises(|| { DateTime(1e308, 1, 1) }), "ValueError")
+check("DateTime 1e12 month", raises(|| { DateTime(2024, 1e12, 1) }), "ValueError")
+
+out ""
+out "Results: " + str(passed) + " passed, " + str(failed) + " failed"
+when failed > 0 { exit(1) }

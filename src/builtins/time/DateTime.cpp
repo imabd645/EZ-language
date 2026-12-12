@@ -51,12 +51,29 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                     now.time_since_epoch()).count();
             } else if (args.size() == 4 || args.size() == 7) {
                 // 3 or 6 args (+ the implicit 'self')
-                int year   = static_cast<int>(args[1].asNumber());
-                int month  = static_cast<int>(args[2].asNumber());
-                int day    = static_cast<int>(args[3].asNumber());
-                int hour   = (args.size() >= 7) ? static_cast<int>(args[4].asNumber()) : 0;
-                int minute = (args.size() >= 7) ? static_cast<int>(args[5].asNumber()) : 0;
-                int second = (args.size() >= 7) ? static_cast<int>(args[6].asNumber()) : 0;
+                // Reject anything that cannot be a plausible date component BEFORE the
+                // int casts and the tm arithmetic: casting an out-of-range double to
+                // int is undefined, `year - 1900` overflowed for INT_MIN, and the final
+                // epoch * 1000 overflowed for far-future years. These bounds keep every
+                // later step (mktime normalisation, epoch -> ms) inside range.
+                auto component = [&](size_t i, double lo, double hi, int& out) -> bool {
+                    if (!args[i].isNumber()) return false;
+                    double d = args[i].asNumber();
+                    if (!(d >= lo && d <= hi)) return false;   // also rejects NaN
+                    out = static_cast<int>(d);
+                    return true;
+                };
+                int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+                bool inRange = component(1, -1e6, 1e6, year) && component(2, -1e9, 1e9, month)
+                            && component(3, -1e9, 1e9, day);
+                if (inRange && args.size() >= 7) {
+                    inRange = component(4, -1e9, 1e9, hour) && component(5, -1e9, 1e9, minute)
+                           && component(6, -1e9, 1e9, second);
+                }
+                if (!inRange) {
+                    interp.throwException("ValueError", "DateTime() component is not a valid number or is out of range", 0, "");
+                    return Value();
+                }
 
                 std::tm t{};
                 t.tm_year  = year - 1900;
@@ -72,7 +89,10 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                     interp.throwException("ValueError", "Invalid date/time values", 0, "");
                     return Value();
                 }
-                ms = static_cast<long long>(epoch) * 1000LL;
+                if (__builtin_mul_overflow(static_cast<long long>(epoch), 1000LL, &ms)) {
+                    interp.throwException("ValueError", "Invalid date/time values", 0, "");
+                    return Value();
+                }
             } else {
                 interp.throwException("TypeError",
                     "DateTime() expects 0, 3 (year,month,day), or 6 (year,month,day,hour,min,sec) arguments", 0, "");

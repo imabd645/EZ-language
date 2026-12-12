@@ -84,7 +84,11 @@ static const char b64_chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstu
                     for (auto& v : args[0].asArray().getElementsCopy()) in += (char)v.asNumber();
                 }
                 std::string out;
-                int val = 0, valb = -6;
+                // Unsigned: the accumulator is shifted left on every byte and was never
+                // masked, so a signed int overflowed (undefined behavior) on any input
+                // longer than a few bytes. Only the low bits are ever read.
+                unsigned int val = 0;
+                int valb = -6;
                 for (unsigned char c : in) {
                     val = (val << 8) + c;
                     valb += 8;

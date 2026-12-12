@@ -112,29 +112,60 @@ void registerArrayBuiltins(RuntimeContext& interp) {
             [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
                 if (args.empty() || args.size() > 3) { interp.runtimeError("range() expects 1 to 3 arguments", 0, ""); return Value(); }
                 long long start = 0, end = 0, step = 1;
+                // Exact for integers (a double only carries 53 bits, so large bounds were
+                // silently rounded), and a saturating conversion for floats -- casting an
+                // out-of-range or NaN double straight to long long is undefined.
+                auto toLL = [](const Value& v) -> long long {
+                    if (v.isInteger()) return v.asInteger();
+                    double d = v.asNumber();
+                    if (d != d) return 0;
+                    if (d >= 9.2e18) return 9200000000000000000LL;
+                    if (d <= -9.2e18) return -9200000000000000000LL;
+                    return static_cast<long long>(d);
+                };
                 if (args.size() == 1) {
                     if (!args[0].isNumber()) { interp.runtimeError("range() expects number", 0, ""); return Value(); }
-                    end = static_cast<long long>(args[0].asNumber());
+                    end = toLL(args[0]);
                 } else if (args.size() == 2) {
                     if (!args[0].isNumber() || !args[1].isNumber()) { interp.runtimeError("range() expects numbers", 0, ""); return Value(); }
-                    start = static_cast<long long>(args[0].asNumber());
-                    end = static_cast<long long>(args[1].asNumber());
+                    start = toLL(args[0]);
+                    end = toLL(args[1]);
                 } else {
                     if (!args[0].isNumber() || !args[1].isNumber() || !args[2].isNumber()) { interp.runtimeError("range() expects numbers", 0, ""); return Value(); }
-                    start = static_cast<long long>(args[0].asNumber());
-                    end = static_cast<long long>(args[1].asNumber());
-                    step = static_cast<long long>(args[2].asNumber());
+                    start = toLL(args[0]);
+                    end = toLL(args[1]);
+                    step = toLL(args[2]);
                     if (step == 0) { interp.runtimeError("range() step cannot be zero", 0, ""); return Value(); }
                 }
-                std::vector<Value> result;
+                // Count the elements first, in unsigned arithmetic so that extreme
+                // bounds (INT64_MIN..INT64_MAX) cannot overflow, and refuse to build
+                // an array that would exhaust memory: range(0, 2147483647) used to
+                // try to allocate several GiB in one call.
+                constexpr unsigned long long kMaxRangeElements = 50000000ULL;
+                unsigned long long count = 0;
                 if (step > 0) {
-                    for (long long i = start; i < end; i += step) {
-                        result.push_back(Value(i));
+                    if (start < end) {
+                        unsigned long long span = static_cast<unsigned long long>(end) - static_cast<unsigned long long>(start);
+                        count = (span - 1) / static_cast<unsigned long long>(step) + 1;
                     }
                 } else {
-                    for (long long i = start; i > end; i += step) {
-                        result.push_back(Value(i));
+                    if (start > end) {
+                        unsigned long long span = static_cast<unsigned long long>(start) - static_cast<unsigned long long>(end);
+                        // |step| without overflowing on INT64_MIN
+                        unsigned long long ustep = static_cast<unsigned long long>(-(step + 1)) + 1ULL;
+                        count = (span - 1) / ustep + 1;
                     }
+                }
+                if (count > kMaxRangeElements) {
+                    interp.throwException("ValueError", "range() would create more than 50,000,000 elements", 0, "");
+                    return Value();
+                }
+                std::vector<Value> result;
+                result.reserve(static_cast<size_t>(count));
+                for (unsigned long long k = 0; k < count; ++k) {
+                    // wraps in unsigned arithmetic; the result always lies in [start, end)
+                    result.push_back(Value(static_cast<long long>(
+                        static_cast<unsigned long long>(start) + k * static_cast<unsigned long long>(step))));
                 }
                 return Value::makeArray(result);
             }));

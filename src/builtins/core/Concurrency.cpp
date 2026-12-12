@@ -89,9 +89,15 @@ void registerConcurrencyBuiltins(RuntimeContext& interp) {
                 return Value();
             }
             // Fix 1.4: use the correct accessor — asInteger() truncates floats silently
-            int ms = args[0].isInteger()
-                ? static_cast<int>(args[0].asInteger())
-                : static_cast<int>(args[0].asFloat());
+            // Saturate to int: a plain cast of an out-of-range double (or a 64-bit
+            // integer) is undefined / wraps to a negative, so wait(1e308) did not wait.
+            const double rawMs = args[0].isInteger()
+                ? static_cast<double>(args[0].asInteger())
+                : static_cast<double>(args[0].asFloat());
+            int ms = (rawMs != rawMs) ? 0
+                   : rawMs >= 2147483647.0 ? 2147483647
+                   : rawMs <= 0 ? 0
+                   : static_cast<int>(rawMs);
             if (ms > 0) {
                 // Sleeping touches no EZ object, so count as parked: otherwise a
                 // worker asleep here never reaches a backward jump and every

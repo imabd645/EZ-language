@@ -259,7 +259,15 @@ struct Value {
     }
     long long asInteger() const { 
         if (index() == 14) return std::get<long long>(m_data); 
-        if (index() == 2)  return static_cast<long long>(std::get<double>(m_data)); 
+        if (index() == 2)  {
+            // Saturating: a plain cast of NaN or an out-of-range double is undefined,
+            // and asInteger() is used by many builtins on user-supplied numbers.
+            double d = std::get<double>(m_data);
+            if (d != d) return 0;
+            if (d >= 9223372036854775808.0) return 9223372036854775807LL;
+            if (d <= -9223372036854775808.0) return (-9223372036854775807LL - 1);
+            return static_cast<long long>(d);
+        }
         std::cerr << "[Value] asInteger() failed: index=" << index() << std::endl;
         try { return std::get<long long>(m_data); } catch(...) { throw; }
     }

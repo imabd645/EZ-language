@@ -704,9 +704,13 @@ Value BytecodeVM::callFunction(const Value& callee,
     if (callee.isNativeFunction()) {
         auto native = callee.asNativeFunction();
         int arity = native->arity;
-        if (arity >= 0 && static_cast<int>(args.size()) < arity) {
+        // A method receives `self` as args[0]; `arity` counts only the user-facing
+        // parameters.
+        const int selfSlots = native->isMethod ? 1 : 0;
+        if (arity >= 0 && static_cast<int>(args.size()) < arity + selfSlots) {
             runtimeError(native->name + "() expected " + std::to_string(arity) +
-                         " argument(s), got " + std::to_string(args.size()),
+                         " argument(s), got " +
+                         std::to_string(static_cast<int>(args.size()) - selfSlots),
                          line, filename);
             return Value();
         }

@@ -145,11 +145,12 @@ void registerConcurrencyBuiltins(RuntimeContext& interp) {
     CycleCollector::instance().track(atomicClass, ValueType::CLASS);
     
     // Atomic.init(initial)
-    atomicClass->setMethod("init", Value::makeNativeFunction("init", 1,
+    // The initial value is optional: `Atomic()` is documented and starts at 0.
+    atomicClass->setMethod("init", Value::makeNativeFunction("init", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
-            // args[0] is the instance, args[1] is the initial value
+            // args[0] is the instance, args[1] (optional) is the initial value
             auto instance = args[0].asInstance();
-            long long initial = args[1].isNumber() ? static_cast<long long>(args[1].asNumber()) : 0;
+            long long initial = (args.size() > 1 && args[1].isNumber()) ? static_cast<long long>(args[1].asNumber()) : 0;
             instance->setProperty("_atomic", Value::makeAtomic(initial));
             return args[0];
         }));

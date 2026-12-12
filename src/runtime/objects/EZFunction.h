@@ -35,6 +35,12 @@ struct NativeFunction {
     std::string name;
     int arity;
     NativeFn function;
+    // True once this native is installed as a class method (EZClass::setMethod).
+    // The VM passes `self` as args[0] to a method, but `arity` counts only the
+    // user-visible parameters, so the arity gate must require arity + 1 entries.
+    // Comparing against `arity` alone let `a.set()` / `Atomic()` through with just
+    // `self` present, and the body then read args[1] past the end of the vector.
+    bool isMethod = false;
     NativeFunction(const std::string& name, int arity, NativeFn fn)
         : name(name), arity(arity), function(fn) {}
 };

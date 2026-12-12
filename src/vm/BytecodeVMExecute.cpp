@@ -3436,9 +3436,13 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
         // larger than the user-facing `arity`.
         // This still prevents the UB crash where a call site provides too few
         // arguments, causing `args[N]` to read out of bounds.
-        if (arity >= 0 && static_cast<int>(argCount) < arity) {
+        // `self` counts in argCount for a method but not in `arity` (see
+        // NativeFunction::isMethod), so a method needs arity + 1.
+        const int selfSlots = native->isMethod ? 1 : 0;
+        if (arity >= 0 && static_cast<int>(argCount) < arity + selfSlots) {
             runtimeError(native->name + "() expected " + std::to_string(arity) +
-                         " argument(s), got " + std::to_string(argCount));
+                         " argument(s), got " +
+                         std::to_string(static_cast<int>(argCount) - selfSlots));
             return false;
         }
 

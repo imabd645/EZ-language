@@ -64,6 +64,7 @@ struct EZClass {
     }
     
     void setMethod(const std::string& name, const Value& val) {
+        if (val.isNativeFunction()) val.asNativeFunction()->isMethod = true;
         {
             std::unique_lock<std::shared_mutex> lk(class_mutex);
             methods[name] = val;

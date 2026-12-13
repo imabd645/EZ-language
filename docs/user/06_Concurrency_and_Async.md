@@ -70,7 +70,7 @@ spawn(producer, chan)
 while true {
     val = chan.receive()
     when val == nil {
-        break
+        escape
     }
     out "Received: " + str(val)
 }

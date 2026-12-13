@@ -1,0 +1,32 @@
+out "=== UDP empty datagrams and net_select ==="
+task check(label, cond) {
+    when cond { out "PASS: " + label } other { out "FAIL: " + label }
+}
+
+u = await udp_bind("127.0.0.1", 0)
+await u.send("127.0.0.1", u.port(), "")
+pkt = awaitTimeout(u.recv(), 3000)
+check("an empty datagram is delivered", len(pkt["data"]) == 0 and pkt["port"] == u.port())
+await u.send("127.0.0.1", u.port(), "after")
+pkt2 = awaitTimeout(u.recv(), 3000)
+check("a datagram after an empty one still arrives", pkt2["data"] == "after")
+
+pending = u.recv()
+ready = udp_bind("127.0.0.1", 0)
+idx = await net_select([pending, ready])
+check("net_select returns the index of the ready future", idx == 1)
+check("net_select index is an integer", typeOf(idx) == "integer")
+check("net_select index can be used directly", [10, 20][idx] == 20)
+
+// Selecting over the same pending future many times must not pile up callbacks.
+i = 0
+while i < 2000 {
+    peer = udp_bind("127.0.0.1", 0)
+    sel = await net_select([pending, peer])
+    i = i + 1
+}
+check("repeated net_select over a pending future completes", i == 2000)
+await u.send("127.0.0.1", u.port(), "wake")
+pkt3 = await pending
+check("the long-lived future still resolves afterwards", pkt3["data"] == "wake")
+u.close()

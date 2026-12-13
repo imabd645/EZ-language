@@ -62,18 +62,18 @@ for fruit in items {
 
 ---
 
-## 3. 🛑 Loop Control: `break` & `continue`
+## 3. 🛑 Loop Control: `escape` & `skip`
 
-- **`break`**: Immediately terminates the innermost loop.
-- **`continue`**: Jumps directly to the next iteration of the loop.
+- **`escape`**: Immediately terminates the innermost loop.
+- **`skip`**: Jumps directly to the next iteration of the loop.
 
 ```ez
 repeat i = 1 to 10 {
     when i == 3 {
-        continue    // Skip 3
+        skip        // Skip 3
     }
     when i == 8 {
-        break       // Stop at 8
+        escape      // Stop at 8
     }
     out i
 }

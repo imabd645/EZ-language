@@ -9,6 +9,14 @@ Until then, minor versions may include breaking changes.
 ## [Unreleased]
 
 ### Fixed
+- An empty UDP datagram is delivered by `UdpSocket.recv()`; it used to be dropped,
+  leaving `recv()` waiting forever.
+- `net_select` returns an integer index (the docs say `int`; it returned a float) and
+  unregisters from the futures it did not wait on, so selecting repeatedly over a
+  long-lived pending future no longer grows memory (about 330 bytes per call).
+- Build: `ezGetFileStream` compiled against the old `std::mutex` file lock after the
+  `FileIoOrder` change, so streaming `fetch()` to a `File` broke the build.
+- Docs: loop control is `escape` and `skip`; `docs/user` still said `break`/`continue`.
 - Floats print with round-trip precision in `str()`, `out`, constant folding and
   `to_json` (`str(1/3)` was `0.333333`, `1234567.891` printed as `1.23457e+06`).
   `to_json` no longer turns integers above 2^31 into `3e+09`.

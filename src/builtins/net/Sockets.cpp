@@ -983,7 +983,7 @@ static void onUdpRecv(uv_udp_t* handle, ssize_t nread, const uv_buf_t* buf,
                       const struct sockaddr* addr, unsigned) {
     auto* holder = static_cast<std::shared_ptr<UdpSocketState>*>(handle->data);
     std::shared_ptr<UdpSocketState> st = holder ? *holder : nullptr;
-    if (st && nread > 0 && addr) {
+    if (st && nread >= 0 && addr) { // nread == 0 with an address is an empty datagram
         UdpSocketState::Packet pkt;
         pkt.data.assign(buf->base, static_cast<size_t>(nread));
         extractSockAddr(addr, pkt.host, pkt.port);
@@ -2825,7 +2825,7 @@ void registerSocketBuiltins(RuntimeContext& interp) {
                 auto f = elems[i].asFuture();
                 if (f->isReady()) {
                     auto resFut = std::make_shared<EZFuture>();
-                    resFut->set(Value(static_cast<double>(i)));
+                    resFut->set(Value(static_cast<long long>(i)));
                     return Value::makeFuture(resFut);
                 }
                 futs.push_back(std::move(f));
@@ -2833,14 +2833,31 @@ void registerSocketBuiltins(RuntimeContext& interp) {
 
             auto resFut = std::make_shared<EZFuture>();
             auto won = std::make_shared<std::atomic<bool>>(false);
+            // Tokens let the winner unregister from the futures it did not wait on.
+            // Without that, a loop that selects over a long-lived pending future
+            // (an accept() or read() kept across iterations) added one callback per
+            // call to that future for good: about 330 bytes each, 26 MB per 80,000 calls.
+            auto tokens = std::make_shared<std::vector<uint64_t>>(futs.size(), 0);
+            // Weak: the callbacks live inside the futures, so strong references here
+            // would make each pending future keep itself alive.
+            auto futsHeld = std::make_shared<std::vector<std::weak_ptr<EZFuture>>>(futs.begin(), futs.end());
             EventLoop::instance().retain();
             for (size_t i = 0; i < futs.size(); ++i) {
-                futs[i]->then([resFut, won, i]() {
+                (*tokens)[i] = futs[i]->thenWithToken([resFut, won, i, tokens, futsHeld]() {
                     if (!won->exchange(true)) {
-                        resFut->set(Value(static_cast<double>(i)));
+                        resFut->set(Value(static_cast<long long>(i)));
                         EventLoop::instance().release();
+                        for (size_t j = 0; j < futsHeld->size(); ++j) {
+                            if (j == i) continue;
+                            if (auto other = (*futsHeld)[j].lock()) other->cancelThen((*tokens)[j]);
+                        }
                     }
                 });
+            }
+            // A future that was already settled ran its callback inside the loop above,
+            // before the later tokens existed; drop whatever those registered.
+            if (won->load()) {
+                for (size_t j = 0; j < futs.size(); ++j) futs[j]->cancelThen((*tokens)[j]);
             }
             return Value::makeFuture(resFut);
         }));

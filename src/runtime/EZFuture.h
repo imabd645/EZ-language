@@ -18,6 +18,7 @@
 #include <condition_variable>
 #endif
 
+#include <map>
 #include <mutex>
 #include <atomic>
 #include <memory>
@@ -44,7 +45,11 @@ struct EZFuture {
     std::atomic<bool> cancellationRequested{false};
     bool     deferCancellationUntilWorkerExit = false;
     bool     cancellationPending = false;
-    std::vector<std::function<void()>> onReady;
+    // Callbacks run when the future settles, in registration order. Keyed so a waiter
+    // that lost a race (net_select) can unregister instead of piling up on a future
+    // that stays pending.
+    std::map<uint64_t, std::function<void()>> onReady;
+    uint64_t nextCallbackId = 0;
 
     EZFuture()
 #ifdef _WIN32
@@ -89,7 +94,7 @@ struct EZFuture {
     // Request cancellation from an attached VM. Its future is completed only
     // after the VM has unwound; non-VM operations still become ready at once.
     void cancel() {
-        std::vector<std::function<void()>> callbacks;
+        std::map<uint64_t, std::function<void()>> callbacks;
         bool didCancel = false;
         bool deferCompletion = false;
         {
@@ -116,7 +121,7 @@ struct EZFuture {
 #else
         cv.notify_all();
 #endif
-        for (auto& cb : callbacks) if (cb) cb();
+        for (auto& entry : callbacks) if (entry.second) entry.second();
     }
 
     // Cheap pre-check for the interpreter's per-instruction poll. An exchange()
@@ -156,8 +161,12 @@ struct EZFuture {
     }
 
     // Register a callback to be executed when the future is ready.
-    void then(std::function<void()> callback) {
+    void then(std::function<void()> callback) { thenWithToken(std::move(callback)); }
+
+    // Like then(), and returns a token for cancelThen(). 0 means the callback already ran.
+    uint64_t thenWithToken(std::function<void()> callback) {
         bool executeNow = false;
+        uint64_t token = 0;
         {
             std::lock_guard<std::mutex> lock(mtx);
 #ifdef _WIN32
@@ -165,9 +174,20 @@ struct EZFuture {
 #else
             if (ready) executeNow = true;
 #endif
-            else onReady.push_back(std::move(callback));
+            else {
+                token = ++nextCallbackId;
+                onReady.emplace(token, std::move(callback));
+            }
         }
         if (executeNow) callback();
+        return token;
+    }
+
+    // Drop a callback that has not run yet (no effect once the future settled).
+    void cancelThen(uint64_t token) {
+        if (token == 0) return;
+        std::lock_guard<std::mutex> lock(mtx);
+        onReady.erase(token);
     }
 };
 
@@ -184,7 +204,7 @@ EZFuture::~EZFuture() {
 }
 
 void EZFuture::set(const Value& val) {
-    std::vector<std::function<void()>> callbacks;
+    std::map<uint64_t, std::function<void()>> callbacks;
     {
         std::lock_guard<std::mutex> lock(mtx);
         if (!result && !hasError) {
@@ -201,11 +221,11 @@ void EZFuture::set(const Value& val) {
 #else
     cv.notify_all();
 #endif
-    for (auto& cb : callbacks) if (cb) cb();
+    for (auto& entry : callbacks) if (entry.second) entry.second();
 }
 
 void EZFuture::setError(const std::string& msg) {
-    std::vector<std::function<void()>> callbacks;
+    std::map<uint64_t, std::function<void()>> callbacks;
     {
         std::lock_guard<std::mutex> lock(mtx);
         if (!result && !hasError) {
@@ -223,7 +243,7 @@ void EZFuture::setError(const std::string& msg) {
 #else
     cv.notify_all();
 #endif
-    for (auto& cb : callbacks) if (cb) cb();
+    for (auto& entry : callbacks) if (entry.second) entry.second();
 }
 
 Value EZFuture::get() {

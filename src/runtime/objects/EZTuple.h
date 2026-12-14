@@ -48,6 +48,12 @@ public:
         std::shared_lock<std::shared_mutex> lk(tuple_mutex);
         return elements.size(); 
     }
+    bool tryGet(size_t index, Value& value) const {
+        std::shared_lock<std::shared_mutex> lk(tuple_mutex);
+        if (index >= elements.size()) return false;
+        value = elements[index];
+        return true;
+    }
     bool empty() const { 
         std::shared_lock<std::shared_mutex> lk(tuple_mutex);
         return elements.empty(); 

@@ -1,0 +1,75 @@
+out "=== Model iterator protocol edge cases ==="
+
+model CounterIterator {
+    init(limit) {
+        self.limit = limit
+        self.index = 0
+        self.nextCalls = 0
+    }
+
+    task next() {
+        self.nextCalls = self.nextCalls + 1
+        when self.index == 0 {
+            self.index = 1
+            give nil
+        }
+        when self.index <= self.limit {
+            value = self.index - 1
+            self.index = self.index + 1
+            give value
+        }
+        give StopIteration
+    }
+}
+
+model CounterSource {
+    init(limit) {
+        self.limit = limit
+        self.iterationCount = 0
+        self.lastIterator = nil
+    }
+
+    task iter() {
+        self.iterationCount = self.iterationCount + 1
+        iterator = CounterIterator(self.limit)
+        self.lastIterator = iterator
+        give iterator
+    }
+}
+
+source = CounterSource(2)
+firstPass = []
+get value in source {
+    push(firstPass, value)
+}
+assert(firstPass == [nil, 0, 1], "model iterator should allow nil as an ordinary value")
+assert(source.iterationCount == 1, "loop should obtain one iterator from the source")
+assert(source.lastIterator.nextCalls == 4, "iterator should request the terminal sentinel once")
+
+secondPass = []
+get value in source {
+    push(secondPass, value)
+}
+assert(secondPass == [nil, 0, 1], "a second loop should receive a fresh iterator")
+assert(source.iterationCount == 2, "second loop should obtain another iterator")
+assert(source.lastIterator.nextCalls == 4, "fresh iterator should have independent next state")
+
+nestedValues = []
+get outerValue in source {
+    innerValues = []
+    get innerValue in source {
+        push(innerValues, innerValue)
+    }
+    push(nestedValues, [outerValue, innerValues])
+}
+assert(
+    nestedValues == [
+        [nil, [nil, 0, 1]],
+        [0, [nil, 0, 1]],
+        [1, [nil, 0, 1]]
+    ],
+    "nested loops over one iterable should keep separate iterator state"
+)
+assert(source.iterationCount == 6, "each nested loop should request a fresh iterator")
+
+out "=== Model iterator protocol edge cases passed ==="

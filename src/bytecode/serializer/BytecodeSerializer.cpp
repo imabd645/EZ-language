@@ -111,7 +111,7 @@ namespace {
             const size_t instructionOffset = pc;
             boundaries[pc] = true;
             uint8_t rawOp = code[pc++];
-            if (rawOp > static_cast<uint8_t>(OpCode::END))
+            if (rawOp > static_cast<uint8_t>(OpCode::ITER_CHECK_DONE))
                 verificationError(*func, instructionOffset, "unknown opcode " + std::to_string(rawOp));
             OpCode op = static_cast<OpCode>(rawOp);
 
@@ -218,6 +218,7 @@ namespace {
                 case OpCode::JUMP_IF_NIL:
                 case OpCode::JUMP_IF_NOT_NIL:
                 case OpCode::ITER_NEXT:
+                case OpCode::ITER_CHECK_DONE:
                 case OpCode::TRY_START:
                     readForwardJump();
                     break;

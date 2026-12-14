@@ -177,7 +177,13 @@ enum class OpCode : uint8_t {
     PRINT_STR,                  // toString and print TOS (fuses TO_STRING + PRINT)
     INVOKE_METHOD,              // nameIdx(2), icIdx(2), argCount(1): direct method invocation without EZBoundMethod allocation
 
-    END            // End of chunk marker
+    END,           // End of chunk marker; keep this opcode value stable for existing bundles.
+
+    // Appended after END so all previously assigned opcode values remain stable.
+    MAKE_ITERATOR,       // Build an iterator, or call model iter() in a normal EZ frame
+    MAKE_DICT_ITERATOR,  // Build a key/value iterator for a dictionary or enum
+    ITER_NEXT_VALUE,     // Replace iterator with its next value (model next() is a normal EZ call)
+    ITER_CHECK_DONE      // offset: branch if the value on top is StopIteration
 };
 
 // Instruction encoding helpers

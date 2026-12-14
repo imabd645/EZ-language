@@ -1,0 +1,16 @@
+out "=== Large lazy range iterator tests ==="
+
+large = range(0, 1000000000)
+assert(len(large) == 1000000000, "large range should report its length")
+assert(large[999999999] == 999999999, "large range should support indexed access")
+
+prefix = []
+get value in large {
+    push(prefix, value)
+    when len(prefix) == 3 {
+        escape
+    }
+}
+assert(prefix == [0, 1, 2], "iterating a range prefix should not materialize the full range")
+
+out "=== Large lazy range iterator tests passed ==="

@@ -1,0 +1,25 @@
+out "=== Dictionary iterator mutation tests ==="
+
+insertedRecord = {"first": 1, "second": 2}
+insertionCaught = false
+try {
+    get key in insertedRecord {
+        insertedRecord["third"] = 3
+    }
+} catch error {
+    insertionCaught = true
+}
+assert(insertionCaught, "inserting during dictionary iteration should be detected")
+
+updatedRecord = {"first": 1, "second": 2}
+updateCaught = false
+try {
+    get key in updatedRecord {
+        updatedRecord["first"] = 10
+    }
+} catch error {
+    updateCaught = true
+}
+assert(updateCaught, "updating during dictionary iteration should be detected")
+
+out "=== Dictionary iterator mutation tests passed ==="

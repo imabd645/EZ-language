@@ -44,6 +44,7 @@ struct UpvalueObj;
 struct EZAtomic;
 struct EZChannel;
 struct EZFFIPointer;
+struct EZIterator;
 
 using NativeFn = std::function<Value(RuntimeContext&, const std::vector<Value>&)>;
 
@@ -71,7 +72,9 @@ enum class ValueType {
     ATOMIC,
     TUPLE,
     CHANNEL,
-    FFI_POINTER
+    FFI_POINTER,
+    STOP_ITERATION,
+    ITERATOR
 };
 
 struct ShortString {
@@ -121,6 +124,7 @@ struct Value {
     using TuplePtr = std::shared_ptr<EZTuple>;
     using ChannelPtr = std::shared_ptr<EZChannel>;
     using FFIPointerPtr = std::shared_ptr<EZFFIPointer>;
+    using IteratorPtr = std::shared_ptr<EZIterator>;
 
     std::variant<
         std::nullptr_t,     // NIL
@@ -146,7 +150,9 @@ struct Value {
         AtomicPtr,          // ATOMIC
         TuplePtr,           // TUPLE
         ChannelPtr,         // CHANNEL
-        FFIPointerPtr       // FFI_POINTER
+        FFIPointerPtr,      // FFI_POINTER
+        std::monostate,     // STOP_ITERATION
+        IteratorPtr         // ITERATOR
     > m_data;
     
     // Constructors
@@ -182,6 +188,8 @@ struct Value {
     Value(TuplePtr val) : m_data(val) {}
     Value(ChannelPtr val) : m_data(val) {}
     Value(FFIPointerPtr val) : m_data(val) {}
+    Value(std::monostate val) : m_data(val) {}
+    Value(IteratorPtr val) : m_data(val) {}
     
     // Type checking â€” O(1) via index lookup table
     // Table order must match the std::variant alternative order in m_data exactly.
@@ -210,7 +218,9 @@ struct Value {
             ValueType::ATOMIC,           // 20: AtomicPtr
             ValueType::TUPLE,            // 21: TuplePtr
             ValueType::CHANNEL,          // 22: ChannelPtr
-            ValueType::FFI_POINTER       // 23: FFIPointerPtr
+            ValueType::FFI_POINTER,      // 23: FFIPointerPtr
+            ValueType::STOP_ITERATION,   // 24: std::monostate
+            ValueType::ITERATOR          // 25: IteratorPtr
         };
         return typeTable[m_data.index()];
     }
@@ -242,6 +252,8 @@ struct Value {
     bool isTuple() const { return std::holds_alternative<TuplePtr>(m_data); }
     bool isChannel() const { return std::holds_alternative<ChannelPtr>(m_data); }
     bool isFFIPointer() const { return std::holds_alternative<FFIPointerPtr>(m_data); }
+    bool isStopIteration() const { return std::holds_alternative<std::monostate>(m_data); }
+    bool isIterator() const { return std::holds_alternative<IteratorPtr>(m_data); }
     bool isCallable() const { return isFunction() || isNativeFunction() || isClass() || isBoundMethod() || isClosure(); }
     
     // Value extraction
@@ -310,6 +322,10 @@ struct Value {
         try { return std::get<FFIPointerPtr>(m_data); }
         catch(...) { std::cerr << "[Value] asFFIPointer() failed: index=" << index() << std::endl; throw; }
     }
+    IteratorPtr asIterator() const {
+        try { return std::get<IteratorPtr>(m_data); }
+        catch(...) { std::cerr << "[Value] asIterator() failed: index=" << index() << std::endl; throw; }
+    }
     
     // Convenience accessors for builtins
     EZArray& asArray();
@@ -353,6 +369,9 @@ struct Value {
     static Value makeClosure(ClosureValPtr closure);
     static Value makeAtomic(long long initial);
     static Value makeChannel(std::shared_ptr<EZChannel> chan);
+    static Value makeStopIteration() { return Value(std::monostate{}); }
+    static Value makeRangeArray(long long start, long long step, size_t count);
+    static Value makeIterator(IteratorPtr iterator);
 };
 
 #include "objects/EZObjects.h"

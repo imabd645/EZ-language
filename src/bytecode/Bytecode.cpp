@@ -226,6 +226,10 @@ static const char* opcodeName(OpCode op) {
         case OpCode::PRINT_STR: return "PRINT_STR";
         case OpCode::INVOKE_METHOD: return "INVOKE_METHOD";
         case OpCode::END: return "END";
+        case OpCode::MAKE_ITERATOR: return "MAKE_ITERATOR";
+        case OpCode::MAKE_DICT_ITERATOR: return "MAKE_DICT_ITERATOR";
+        case OpCode::ITER_NEXT_VALUE: return "ITER_NEXT_VALUE";
+        case OpCode::ITER_CHECK_DONE: return "ITER_CHECK_DONE";
         default: return "UNKNOWN";
     }
 }
@@ -432,6 +436,7 @@ size_t Chunk::disassembleInstruction(size_t offset, const std::vector<std::strin
         case OpCode::JUMP_IF_TRUE:
         case OpCode::JUMP_IF_NIL:
         case OpCode::JUMP_IF_NOT_NIL:
+        case OpCode::ITER_CHECK_DONE:
         case OpCode::TRY_START: {
             uint32_t jump = (code[offset + 1] << 24) | (code[offset + 2] << 16) | (code[offset + 3] << 8) | code[offset + 4];
             std::cout << std::setw(4) << (int)jump << " -> " << (offset + 5 + jump) << std::endl;

@@ -1,0 +1,43 @@
+out "=== Async model iter() tests ==="
+
+model DelayedCursor {
+    init(limit) {
+        self.limit = limit
+        self.current = 0
+    }
+
+    task next() {
+        pause = spawn(|| { wait(1); give true })
+        await pause
+        when self.current >= self.limit {
+            give StopIteration
+        }
+        value = self.current
+        self.current = self.current + 1
+        give value
+    }
+}
+
+model DelayedSource {
+    init(limit) {
+        self.limit = limit
+        self.iterCalls = 0
+    }
+
+    task iter() {
+        pause = spawn(|| { wait(1); give true })
+        await pause
+        self.iterCalls = self.iterCalls + 1
+        give DelayedCursor(self.limit)
+    }
+}
+
+source = DelayedSource(3)
+iteratedValues = []
+get value in source {
+    push(iteratedValues, value)
+}
+assert(iteratedValues == [0, 1, 2], "await inside iter() and next() should complete iteration")
+assert(source.iterCalls == 1, "the loop should await one iter() call")
+
+out "=== Async model iter() tests passed ==="

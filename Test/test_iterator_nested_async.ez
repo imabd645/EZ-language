@@ -1,0 +1,43 @@
+out "=== Nested async iterator tests ==="
+
+model DelayedCounterCursor {
+    init(limit) {
+        self.limit = limit
+        self.current = 0
+    }
+
+    task next() {
+        pause = spawn(|| { wait(1); give true })
+        await pause
+        when self.current >= self.limit {
+            give StopIteration
+        }
+        value = self.current
+        self.current = self.current + 1
+        give value
+    }
+}
+
+model DelayedCounterSource {
+    init(limit) {
+        self.limit = limit
+        self.iterCalls = 0
+    }
+
+    task iter() {
+        self.iterCalls = self.iterCalls + 1
+        give DelayedCounterCursor(self.limit)
+    }
+}
+
+source = DelayedCounterSource(2)
+pairs = []
+get outerValue in source {
+    get innerValue in source {
+        push(pairs, [outerValue, innerValue])
+    }
+}
+assert(pairs == [[0, 0], [0, 1], [1, 0], [1, 1]], "nested async iterators should keep independent state")
+assert(source.iterCalls == 3, "outer and inner loops should each create their own cursor")
+
+out "=== Nested async iterator tests passed ==="

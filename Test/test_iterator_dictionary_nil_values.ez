@@ -1,0 +1,24 @@
+out "=== Dictionary iterator value tests ==="
+
+record = {"nilValue": nil, "numberValue": 42, "textValue": "ez"}
+keysSeen = []
+sawNilValue = false
+sawNumberValue = false
+sawTextValue = false
+get [key, value] in record {
+    push(keysSeen, key)
+    when key == "nilValue" {
+        sawNilValue = value == nil
+    }
+    when key == "numberValue" {
+        sawNumberValue = value == 42
+    }
+    when key == "textValue" {
+        sawTextValue = value == "ez"
+    }
+}
+
+assert(len(keysSeen) == 3, "dictionary iterator should visit every entry")
+assert(sawNilValue and sawNumberValue and sawTextValue, "entry iteration should preserve values")
+
+out "=== Dictionary iterator value tests passed ==="

@@ -1,0 +1,37 @@
+out "=== Model iterator sentinel tests ==="
+
+model OneValueCursor {
+    init() {
+        self.nextCalls = 0
+        self.finished = false
+    }
+
+    task next() {
+        self.nextCalls = self.nextCalls + 1
+        when not self.finished {
+            self.finished = true
+            give "value"
+        }
+        give StopIteration
+    }
+}
+
+model OneValueSource {
+    init() {
+        self.cursor = OneValueCursor()
+    }
+
+    task iter() {
+        give self.cursor
+    }
+}
+
+source = OneValueSource()
+iteratedValues = []
+get value in source {
+    push(iteratedValues, value)
+}
+assert(iteratedValues == ["value"], "StopIteration should end a model iterator")
+assert(source.cursor.nextCalls == 2, "the iterator should stop requesting values at the sentinel")
+
+out "=== Model iterator sentinel tests passed ==="

@@ -7,6 +7,7 @@
 #include "EZArray.h"
 #include "EZTuple.h"
 #include "EZDictionary.h"
+#include "EZIterator.h"
 #include "EZFunction.h"
 #include "EZClass.h"
 #include "EZInstance.h"

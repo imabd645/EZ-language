@@ -275,6 +275,37 @@ if(BUILD_TESTING)
     add_cli_smoke_test(cli_unknown_option unknown_option)
     add_cli_smoke_test(cli_command_suggestion command_suggestion)
     add_cli_smoke_test(cli_piped_repl_commands repl)
+    add_test(NAME iterator_protocol
+        COMMAND "${CMAKE_COMMAND}"
+            "-DEZ_EXECUTABLE=$<TARGET_FILE:ez>"
+            "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+            "-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            -P "${CMAKE_SOURCE_DIR}/Test/iterator_smoke.cmake")
+    add_test(NAME iterator_collection_edges
+        COMMAND "$<TARGET_FILE:ez>" "${CMAKE_SOURCE_DIR}/Test/test_iterator_collection_edges.ez")
+    add_test(NAME iterator_model_protocol
+        COMMAND "$<TARGET_FILE:ez>" "${CMAKE_SOURCE_DIR}/Test/test_iterator_model_protocol.ez")
+    set_tests_properties(iterator_collection_edges iterator_model_protocol
+        PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    set(iterator_edge_test_scripts
+        test_iterator_array_nested.ez
+        test_iterator_array_control.ez
+        test_iterator_range_directions.ez
+        test_iterator_range_large.ez
+        test_iterator_string_codepoints.ez
+        test_iterator_dictionary_nil_values.ez
+        test_iterator_dictionary_mutation.ez
+        test_iterator_model_async_iter.ez
+        test_iterator_model_stop_sentinel.ez
+        test_iterator_nested_async.ez
+    )
+    foreach(script IN LISTS iterator_edge_test_scripts)
+        get_filename_component(test_name "${script}" NAME_WE)
+        add_test(NAME "${test_name}"
+            COMMAND "$<TARGET_FILE:ez>" "${CMAKE_SOURCE_DIR}/Test/${script}")
+        set_tests_properties("${test_name}"
+            PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    endforeach()
 endif()
 
 

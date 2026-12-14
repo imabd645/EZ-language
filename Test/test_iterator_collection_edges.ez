@@ -1,0 +1,73 @@
+out "=== Iterator collection edge cases ==="
+
+emptyArrayValues = []
+get item in [] {
+    push(emptyArrayValues, item)
+}
+assert(emptyArrayValues == [], "empty array should not yield values")
+
+emptyTupleValues = []
+get item in () {
+    push(emptyTupleValues, item)
+}
+assert(emptyTupleValues == [], "empty tuple should not yield values")
+
+emptyStringValues = []
+get character in "" {
+    push(emptyStringValues, character)
+}
+assert(emptyStringValues == [], "empty string should not yield characters")
+
+emptyDictionaryValues = []
+get [key, value] in {} {
+    push(emptyDictionaryValues, [key, value])
+}
+assert(emptyDictionaryValues == [], "empty dictionary should not yield entries")
+
+singleTupleValues = []
+get item in (9,) {
+    push(singleTupleValues, item)
+}
+assert(singleTupleValues == [9], "single-item tuple should yield once")
+
+unicodeValues = []
+get character in "Aé🙂" {
+    push(unicodeValues, character)
+}
+assert(unicodeValues == ["A", "é", "🙂"], "string iteration should yield UTF-8 codepoints")
+
+emptyRangeValues = []
+get item in range(4, 4) {
+    push(emptyRangeValues, item)
+}
+assert(emptyRangeValues == [], "equal range bounds should produce no values")
+
+negativeRangeValues = []
+get item in range(2, -1, -1) {
+    push(negativeRangeValues, item)
+}
+assert(negativeRangeValues == [2, 1, 0], "negative-step range should stop before its bound")
+
+record = {"alpha": 10, "beta": 20}
+recordKeys = []
+recordTotal = 0
+get [key, value] in record {
+    push(recordKeys, key)
+    recordTotal = recordTotal + value
+}
+assert(len(recordKeys) == 2, "dictionary iterator should visit each key once")
+assert(contains(recordKeys, "alpha") and contains(recordKeys, "beta"), "dictionary iterator should yield both keys")
+assert(recordTotal == 30, "dictionary iterator should yield values paired with their keys")
+
+overwrittenRecord = {"first": 1, "second": 2}
+overwriteDetected = false
+try {
+    get key in overwrittenRecord {
+        overwrittenRecord["first"] = 10
+    }
+} catch error {
+    overwriteDetected = true
+}
+assert(overwriteDetected, "overwriting a dictionary entry during iteration should be detected")
+
+out "=== Iterator collection edge cases passed ==="

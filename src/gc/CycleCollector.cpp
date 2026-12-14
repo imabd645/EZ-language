@@ -58,6 +58,7 @@ void* CycleCollector::extractRawPtr(const Value& v) {
         case ValueType::BOUND_METHOD: return v.asBoundMethod().get();
         case ValueType::CONCAT_STRING:return v.asConcatStringPtr().get();
         case ValueType::FUNCTION:     return v.asFunction().get();
+        case ValueType::ITERATOR:     return v.asIterator().get();
         default:                      return nullptr;
     }
 }
@@ -97,6 +98,9 @@ void CycleCollector::traverseObject(
             break;
         case ValueType::CONCAT_STRING:
             std::static_pointer_cast<EZConcatString>(obj)->traverse(visitor);
+            break;
+        case ValueType::ITERATOR:
+            std::static_pointer_cast<EZIterator>(obj)->traverse(visitor);
             break;
         default:
             break;
@@ -169,6 +173,9 @@ void CycleCollector::clearObject(
             cs->flattened = nullptr;
             break;
         }
+        case ValueType::ITERATOR:
+            std::static_pointer_cast<EZIterator>(obj)->clear();
+            break;
         default:
             break;
     }

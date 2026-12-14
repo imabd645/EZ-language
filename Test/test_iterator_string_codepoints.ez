@@ -1,0 +1,15 @@
+out "=== String iterator codepoint tests ==="
+
+characters = []
+get character in "AéЗ中🚀" {
+    push(characters, character)
+}
+assert(characters == ["A", "é", "З", "中", "🚀"], "string iteration should yield UTF-8 codepoints")
+
+combiningCharacters = []
+get character in "é" {
+    push(combiningCharacters, character)
+}
+assert(combiningCharacters == ["e", "́"], "combining marks should remain separate codepoints")
+
+out "=== String iterator codepoint tests passed ==="

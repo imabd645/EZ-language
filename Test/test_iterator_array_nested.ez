@@ -1,0 +1,14 @@
+out "=== Nested array iterator tests ==="
+
+matrix = [[1, 2], [], [3, 4]]
+collectedRows = []
+get row in matrix {
+    collectedRow = []
+    get cell in row {
+        push(collectedRow, cell)
+    }
+    push(collectedRows, collectedRow)
+}
+assert(collectedRows == [[1, 2], [], [3, 4]], "nested array iterators should keep independent positions")
+
+out "=== Nested array iterator tests passed ==="

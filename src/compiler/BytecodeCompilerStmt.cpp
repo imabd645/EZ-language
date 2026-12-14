@@ -449,9 +449,9 @@ void BytecodeCompiler::compileGet(const GetStmt& stmt) {
     size_t iterVar = addLocal("<iter>");
     compileExpr(stmt.iterable);
     if (!stmt.valueVariable.empty()) {
-        emitOp(OpCode::GET_DICT_ITER);
+        emitOp(OpCode::MAKE_DICT_ITERATOR);
     } else {
-        emitOp(OpCode::GET_ITER);
+        emitOp(OpCode::MAKE_ITERATOR);
     }
     markInitialized();
     emitStoreLocal(iterVar);
@@ -476,7 +476,8 @@ void BytecodeCompiler::compileGet(const GetStmt& stmt) {
     loopStack.back().start = loopStart;
 
     emitLoadLocal(iterVar);
-    size_t exitJump = emitJump(OpCode::ITER_NEXT);
+    emitOp(OpCode::ITER_NEXT_VALUE);
+    size_t exitJump = emitJump(OpCode::ITER_CHECK_DONE);
 
     if (!stmt.valueVariable.empty()) {
         // We have [key, value] on the stack. Destructure it.

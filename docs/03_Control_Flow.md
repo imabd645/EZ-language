@@ -73,6 +73,11 @@ repeat i = 0 to 5 {
 ### `get` Loop (Iterators)
 The safest and most efficient way to iterate collections.
 
+`get` uses a stateful iterator rather than copying the whole collection. Strings
+yield one UTF-8 character at a time. `range()` is lazy while retaining array
+length and index access. Changing a dictionary while its iterator is active
+raises a runtime error instead of silently iterating a stale snapshot.
+
 **Iterating Arrays:**
 ```ez
 systems = ["Linux", "Windows", "macOS"]
@@ -92,6 +97,36 @@ config = {
 
 get [key, val] in config {
     out "Config -> " + key + ": " + val
+}
+```
+
+**Custom Iterables:**
+Models can participate by providing `iter()` and `next()` methods. `iter()`
+returns an iterator object (often `self`); `next()` returns each item and then
+the unique `StopIteration` sentinel. `nil` is therefore safe to yield. These
+methods execute as normal EZ frames, so `await` is allowed inside `next()`.
+
+```ez
+model Counter {
+    init(limit) {
+        self.limit = limit
+        self.current = 0
+    }
+
+    task iter() { give self }
+
+    task next() {
+        when self.current >= self.limit {
+            give StopIteration
+        }
+        value = self.current
+        self.current = self.current + 1
+        give value
+    }
+}
+
+get value in Counter(3) {
+    out value
 }
 ```
 

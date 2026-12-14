@@ -1,0 +1,261 @@
+out "=== Iterator regressions ==="
+
+arrayValues = []
+get value in [nil, 2, 3] {
+    push(arrayValues, value)
+}
+when arrayValues == [nil, 2, 3] {
+    out "PASS: array iterators yield nil as a value"
+} other {
+    out "FAIL: array iterator values were " + str(arrayValues)
+}
+
+tupleValues = []
+get value in (4, 5, 6) {
+    push(tupleValues, value)
+}
+when tupleValues == [4, 5, 6] {
+    out "PASS: tuple iteration"
+} other {
+    out "FAIL: tuple iterator values were " + str(tupleValues)
+}
+
+characters = []
+get character in "Aé🙂" {
+    push(characters, character)
+}
+when characters == ["A", "é", "🙂"] {
+    out "PASS: strings iterate by UTF-8 character"
+} other {
+    out "FAIL: string iterator values were " + str(characters)
+}
+
+largeRange = range(0, 1000000000)
+when len(largeRange) == 1000000000 and largeRange[999999999] == 999999999 {
+    out "PASS: range is lazy and remains length/index compatible"
+} other {
+    out "FAIL: lazy range length or index was incorrect"
+}
+
+mutableRange = range(5)
+mutableRange[1] = 9
+when mutableRange == [0, 9, 2, 3, 4] {
+    out "PASS: mutating a range materializes array contents"
+} other {
+    out "FAIL: range mutation produced " + str(mutableRange)
+}
+
+descending = []
+get value in range(10, 0, -2) {
+    push(descending, value)
+}
+when descending == [10, 8, 6, 4, 2] {
+    out "PASS: descending range iteration"
+} other {
+    out "FAIL: descending range values were " + str(descending)
+}
+
+dictionary = {"first": 1, "second": 2}
+dictionaryPairs = []
+get [key, value] in dictionary {
+    push(dictionaryPairs, [key, value])
+}
+when len(dictionaryPairs) == 2 {
+    out "PASS: dictionary key/value iteration"
+} other {
+    out "FAIL: dictionary iterator returned " + str(dictionaryPairs)
+}
+
+changedDictionary = {"initial": 1}
+mutationDetected = false
+try {
+    get key in changedDictionary {
+        changedDictionary["added"] = 2
+    }
+} catch error {
+    mutationDetected = true
+}
+when mutationDetected {
+    out "PASS: dictionary mutation is detected"
+} other {
+    out "FAIL: dictionary mutation was not detected"
+}
+
+model AsyncCounter {
+    init(limit) {
+        self.limit = limit
+        self.current = 0
+    }
+
+    task iter() {
+        give self
+    }
+
+    task next() {
+        ready = spawn(|| { wait(40); give true })
+        await ready
+        when self.current >= self.limit {
+            give StopIteration
+        }
+        value = self.current
+        self.current = self.current + 1
+        give value
+    }
+}
+
+modelValues = []
+counter = AsyncCounter(3)
+get value in counter {
+    push(modelValues, value)
+}
+when modelValues == [0, 1, 2] {
+    out "PASS: model iter/next supports await and StopIteration"
+} other {
+    out "FAIL: model iterator values were " + str(modelValues)
+}
+
+blockingEvents = []
+backgroundFuture = spawn(|| {
+    while len(blockingEvents) == 0 {
+        wait(1)
+    }
+    push(blockingEvents, "background")
+    give true
+})
+blockingLoopFuture = spawn(|| {
+    get item in AsyncCounter(2) {
+        push(blockingEvents, "item" + str(item))
+    }
+    give "done"
+})
+blockingLoopResult = await blockingLoopFuture
+await backgroundFuture
+when blockingLoopResult == "done" {
+    out "PASS: iterator await blocks a worker until next() completes"
+} other {
+    out "FAIL: blocking iterator task returned " + str(blockingLoopResult)
+}
+when blockingEvents == ["item0", "background", "item1"] {
+    out "PASS: another task interleaves while next() awaits"
+} other {
+    out "FAIL: iterator task ordering was " + str(blockingEvents)
+}
+
+zeroValues = []
+get item in AsyncCounter(0) {
+    push(zeroValues, item)
+}
+when zeroValues == [] {
+    out "PASS: zero-length async iterator"
+} other {
+    out "FAIL: zero-length iterator yielded " + str(zeroValues)
+}
+
+model SentinelSequence {
+    init() {
+        self.index = 0
+    }
+
+    task iter() {
+        give self
+    }
+
+    task next() {
+        when self.index == 0 {
+            self.index = 1
+            give 7
+        }
+        when self.index == 1 {
+            self.index = 2
+            give StopIteration
+        }
+        give 9
+    }
+}
+
+sentinelArrayValues = []
+get item in [1, StopIteration, 2] {
+    push(sentinelArrayValues, item)
+}
+sentinelModelValues = []
+get item in SentinelSequence() {
+    push(sentinelModelValues, item)
+}
+when sentinelArrayValues == [1] and sentinelModelValues == [7] {
+    out "PASS: StopIteration terminates and cannot be yielded as an item"
+} other {
+    out "FAIL: sentinel handling gave " + str(sentinelArrayValues) + " and " + str(sentinelModelValues)
+}
+
+brokenValues = []
+get item in range(5) {
+    push(brokenValues, item)
+    when item == 1 {
+        escape
+    }
+}
+when brokenValues == [0, 1] {
+    out "PASS: escape breaks out of iterator loops"
+} other {
+    out "FAIL: early-break values were " + str(brokenValues)
+}
+
+model FailingIterator {
+    task iter() {
+        give self
+    }
+
+    task next() {
+        failed = spawn(|| { throw "iterator await failure" })
+        await failed
+        give 99
+    }
+}
+
+awaitErrorCaught = false
+try {
+    get item in FailingIterator() {
+        out "FAIL: failing iterator unexpectedly yielded " + str(item)
+    }
+} catch error {
+    awaitErrorCaught = true
+}
+when awaitErrorCaught {
+    out "PASS: errors from an awaited next() closure reach catch"
+} other {
+    out "FAIL: awaited next() error was not caught"
+}
+
+model SyncCounter {
+    init(limit) {
+        self.limit = limit
+        self.current = 0
+    }
+
+    task iter() {
+        give self
+    }
+
+    task next() {
+        when self.current >= self.limit {
+            give StopIteration
+        }
+        item = self.current
+        self.current = self.current + 1
+        give item
+    }
+}
+
+nestedPairs = []
+get outer in SyncCounter(2) {
+    get inner in SyncCounter(3) {
+        push(nestedPairs, [outer, inner])
+    }
+}
+when nestedPairs == [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2]] {
+    out "PASS: nested loops keep independent iterator state"
+} other {
+    out "FAIL: nested iterator values were " + str(nestedPairs)
+}
+
+out "=== Iterator regressions complete ==="

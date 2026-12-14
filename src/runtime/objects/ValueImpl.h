@@ -289,6 +289,8 @@ inline std::string Value::toString() const {
         case ValueType::MUTEX: return "<mutex>";
         case ValueType::CHANNEL: return "<channel>";
         case ValueType::FFI_POINTER: return "<ffi-pointer>";
+        case ValueType::STOP_ITERATION: return "<StopIteration>";
+        case ValueType::ITERATOR: return "<iterator>";
         default: return "<unknown>";
     }
 }
@@ -326,6 +328,8 @@ inline std::string Value::typeName() const {
         case ValueType::CHANNEL: return "channel";
         case ValueType::FFI_POINTER: return "pointer";
         case ValueType::ATOMIC: return "atomic";
+        case ValueType::STOP_ITERATION: return "StopIteration";
+        case ValueType::ITERATOR: return "iterator";
         default: return "unknown";
     }
 }
@@ -396,6 +400,8 @@ inline bool Value::equals(const Value& other) const {
                                     idB = (const void*)other.asTuplePtr().get();      break;
         case ValueType::DICTIONARY: idA = (const void*)asDictionaryPtr().get();
                                     idB = (const void*)other.asDictionaryPtr().get(); break;
+        case ValueType::ITERATOR:  idA = (const void*)asIterator().get();
+                                    idB = (const void*)other.asIterator().get(); break;
         default: break;
     }
     if (idA && idA == idB) return true;
@@ -485,6 +491,17 @@ inline Value Value::makeArrayCopy(const EZArray& other) {
     auto ptr = std::make_shared<EZArray>(other.getElementsCopy());
     CycleCollector::instance().track(ptr, ValueType::ARRAY);
     return Value(ptr);
+}
+
+inline Value Value::makeRangeArray(long long start, long long step, size_t count) {
+    auto ptr = std::make_shared<EZArray>(start, step, count);
+    CycleCollector::instance().track(ptr, ValueType::ARRAY);
+    return Value(ptr);
+}
+
+inline Value Value::makeIterator(IteratorPtr iterator) {
+    CycleCollector::instance().track(iterator, ValueType::ITERATOR);
+    return Value(std::move(iterator));
 }
 
 inline Value Value::makeFunction(const std::string& name,

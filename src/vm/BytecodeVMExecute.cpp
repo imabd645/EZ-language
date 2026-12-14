@@ -285,7 +285,11 @@ void BytecodeVM::run(size_t targetFrameCount) {
         &&handle_ADD_GLOBAL_LOCAL,
         &&handle_PRINT_STR,
         &&handle_INVOKE_METHOD,
-        &&handle_END
+        &&handle_END,
+        &&handle_MAKE_ITERATOR,
+        &&handle_MAKE_DICT_ITERATOR,
+        &&handle_ITER_NEXT_VALUE,
+        &&handle_ITER_CHECK_DONE
     };
     // Tracing is off in every normal run, so mark the check cold: the compiler
     // keeps the cerr call out of line instead of inlining an I/O path into the
@@ -2370,6 +2374,146 @@ void BytecodeVM::run(size_t targetFrameCount) {
                     }
                     DISPATCH();
                 }
+
+                CASE_CODE(MAKE_ITERATOR) {
+                    Value value = *(--stackTop);
+                    if (value.isArray()) {
+                        auto kind = value.asArrayPtr()->isRange()
+                            ? EZIterator::Kind::RANGE : EZIterator::Kind::ARRAY;
+                        *stackTop++ = Value::makeIterator(std::make_shared<EZIterator>(kind, value));
+                    } else if (value.isTuple()) {
+                        *stackTop++ = Value::makeIterator(std::make_shared<EZIterator>(EZIterator::Kind::TUPLE, value));
+                    } else if (value.isString()) {
+                        *stackTop++ = Value::makeIterator(std::make_shared<EZIterator>(EZIterator::Kind::STRING, value));
+                    } else if (value.isDictionary()) {
+                        *stackTop++ = Value::makeIterator(std::make_shared<EZIterator>(EZIterator::Kind::DICTIONARY_KEYS, value));
+                    } else if (value.isClass()) {
+                        std::vector<std::pair<std::string, Value>> entries;
+                        auto klass = value.asClass();
+                        {
+                            std::shared_lock<std::shared_mutex> lk(klass->class_mutex);
+                            for (const auto& entry : klass->staticMembers) {
+                                const auto& name = entry.first;
+                                if (name.size() >= 4 && name.rfind("__", 0) == 0 &&
+                                    name.compare(name.size() - 2, 2, "__") == 0) continue;
+                                entries.push_back(entry);
+                            }
+                        }
+                        auto iterator = std::make_shared<EZIterator>(EZIterator::Kind::CLASS_VALUES, Value());
+                        iterator->classEntries = std::move(entries);
+                        *stackTop++ = Value::makeIterator(iterator);
+                    } else if (value.isIterator()) {
+                        *stackTop++ = value;
+                    } else if (value.isInstance()) {
+                        auto instance = value.asInstance();
+                        CHECK_VISIBILITY(instance->klass, std::string("iter"));
+                        Value method = instance->getProperty("iter");
+                        if (!method.isCallable()) {
+                            SYNC_IP();
+                            throwException("TypeError", "model '" + instance->klass->name + "' is not iterable: expected iter()");
+                            RAISE_FAULT();
+                        }
+                        Value callee = method;
+                        uint8_t argCount = 0;
+                        if (!instance->hasProperty("iter")) {
+                            callee = Value(std::make_shared<EZBoundMethod>(value, method));
+                            argCount = 0;
+                        }
+                        *stackTop++ = callee;
+                        SYNC_IP();
+                        this->stackTop = stackTop;
+                        if (dispatchCall(callee, argCount, true, ip)) {
+                            LOAD_FRAME();
+                        } else {
+                            REFRESH_FRAME();
+                        }
+                        stackTop = this->stackTop;
+                    } else {
+                        SYNC_IP();
+                        throwException("TypeError",
+                            "a " + value.typeName() + " value cannot be looped over"
+                            "\n  Hint: `get x in y` needs an array, tuple, dictionary, string, range, enum, or model with iter().");
+                        RAISE_FAULT();
+                    }
+                    DISPATCH();
+                }
+                CASE_CODE(MAKE_DICT_ITERATOR) {
+                    Value value = *(--stackTop);
+                    if (value.isDictionary()) {
+                        *stackTop++ = Value::makeIterator(std::make_shared<EZIterator>(EZIterator::Kind::DICTIONARY_ITEMS, value));
+                    } else if (value.isClass()) {
+                        std::vector<std::pair<std::string, Value>> entries;
+                        auto klass = value.asClass();
+                        {
+                            std::shared_lock<std::shared_mutex> lk(klass->class_mutex);
+                            for (const auto& entry : klass->staticMembers) {
+                                const auto& name = entry.first;
+                                if (name.size() >= 4 && name.rfind("__", 0) == 0 &&
+                                    name.compare(name.size() - 2, 2, "__") == 0) continue;
+                                entries.push_back(entry);
+                            }
+                        }
+                        auto iterator = std::make_shared<EZIterator>(EZIterator::Kind::CLASS_ITEMS, Value());
+                        iterator->classEntries = std::move(entries);
+                        *stackTop++ = Value::makeIterator(iterator);
+                    } else {
+                        SYNC_IP();
+                        throwException("TypeError",
+                            "expected a dictionary or enum, got a " + value.typeName() + " value");
+                        RAISE_FAULT();
+                    }
+                    DISPATCH();
+                }
+                CASE_CODE(ITER_NEXT_VALUE) {
+                    Value value = *(stackTop - 1);
+                    if (value.isIterator()) {
+                        Value nextValue;
+                        const auto status = value.asIterator()->next(nextValue);
+                        if (status == EZIterator::NextStatus::MODIFIED) {
+                            SYNC_IP();
+                            throwException("RuntimeError", "dictionary changed during iteration");
+                            RAISE_FAULT();
+                        }
+                        *(stackTop - 1) = status == EZIterator::NextStatus::END
+                            ? Value::makeStopIteration() : std::move(nextValue);
+                    } else if (value.isInstance()) {
+                        auto instance = value.asInstance();
+                        CHECK_VISIBILITY(instance->klass, std::string("next"));
+                        Value method = instance->getProperty("next");
+                        if (!method.isCallable()) {
+                            SYNC_IP();
+                            throwException("TypeError", "iterator model '" + instance->klass->name + "' must define next()");
+                            RAISE_FAULT();
+                        }
+                        Value callee = method;
+                        uint8_t argCount = 0;
+                        if (!instance->hasProperty("next")) {
+                            callee = Value(std::make_shared<EZBoundMethod>(value, method));
+                        }
+                        *(stackTop - 1) = callee;
+                        SYNC_IP();
+                        this->stackTop = stackTop;
+                        if (dispatchCall(callee, argCount, true, ip)) {
+                            LOAD_FRAME();
+                        } else {
+                            REFRESH_FRAME();
+                        }
+                        stackTop = this->stackTop;
+                    } else {
+                        SYNC_IP();
+                        throwException("TypeError", "iter() must return an iterator with next()");
+                        RAISE_FAULT();
+                    }
+                    DISPATCH();
+                }
+                CASE_CODE(ITER_CHECK_DONE) {
+                    uint32_t offset = READ_INT();
+                    if ((stackTop - 1)->isStopIteration()) {
+                        --stackTop;
+                        ip += offset;
+                    }
+                    DISPATCH();
+                }
                 
                 CASE_CODE(TO_STRING) {
                     bool handled = false;
@@ -3316,6 +3460,27 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 REFRESH_FRAME();
                             }
                             stackTop = this->stackTop;
+                        } else if (receiver.isIterator()) {
+                            const std::string& propName = std::get<std::string>(frame->function->chunk.getConstant(nameIdx).value);
+                            if (propName == "iter" && argCount == 0) {
+                                *start = receiver;
+                                stackTop = start + 1;
+                            } else if (propName == "next" && argCount == 0) {
+                                Value nextValue;
+                                const auto status = receiver.asIterator()->next(nextValue);
+                                if (status == EZIterator::NextStatus::MODIFIED) {
+                                    SYNC_IP();
+                                    throwException("RuntimeError", "dictionary changed during iteration");
+                                    RAISE_FAULT();
+                                }
+                                *start = status == EZIterator::NextStatus::END
+                                    ? Value::makeStopIteration() : std::move(nextValue);
+                                stackTop = start + 1;
+                            } else {
+                                SYNC_IP();
+                                throwException("AttributeError", "iterator has no method '" + propName + "'");
+                                RAISE_FAULT();
+                            }
                         } else {
                             const std::string& propName = std::get<std::string>(frame->function->chunk.getConstant(nameIdx).value);
                             SYNC_IP();
@@ -3342,14 +3507,14 @@ void BytecodeVM::run(size_t targetFrameCount) {
                     running = false;
                     goto end_run;
                 }
+
+            end_run:
+                SYNC_IP();
+                this->stackTop = stackTop;
             } // closes switch body
 #if !defined(__GNUC__) || defined(__clang__)
             } // closes while loop body from INTERPRET_LOOP
 #endif
-
-            end_run:
-            SYNC_IP();
-            this->stackTop = stackTop;
 
     } catch (const RuntimeError& e) {
         if (ownsTryBlock()) {

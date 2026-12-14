@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <functional>
 #include <unordered_set>
+#include <limits>
 #include "runtime/NumberFormat.h"
 #include <sstream>
 
@@ -137,11 +138,7 @@ void registerArrayBuiltins(RuntimeContext& interp) {
                     step = toLL(args[2]);
                     if (step == 0) { interp.runtimeError("range() step cannot be zero", 0, ""); return Value(); }
                 }
-                // Count the elements first, in unsigned arithmetic so that extreme
-                // bounds (INT64_MIN..INT64_MAX) cannot overflow, and refuse to build
-                // an array that would exhaust memory: range(0, 2147483647) used to
-                // try to allocate several GiB in one call.
-                constexpr unsigned long long kMaxRangeElements = 50000000ULL;
+                // Count in unsigned arithmetic so extreme bounds cannot overflow.
                 unsigned long long count = 0;
                 if (step > 0) {
                     if (start < end) {
@@ -156,18 +153,12 @@ void registerArrayBuiltins(RuntimeContext& interp) {
                         count = (span - 1) / ustep + 1;
                     }
                 }
-                if (count > kMaxRangeElements) {
-                    interp.throwException("ValueError", "range() would create more than 50,000,000 elements", 0, "");
+                if (count > static_cast<unsigned long long>(std::numeric_limits<size_t>::max()) ||
+                    count > static_cast<unsigned long long>(std::numeric_limits<long long>::max())) {
+                    interp.throwException("ValueError", "range() length exceeds the maximum supported integer", 0, "");
                     return Value();
                 }
-                std::vector<Value> result;
-                result.reserve(static_cast<size_t>(count));
-                for (unsigned long long k = 0; k < count; ++k) {
-                    // wraps in unsigned arithmetic; the result always lies in [start, end)
-                    result.push_back(Value(static_cast<long long>(
-                        static_cast<unsigned long long>(start) + k * static_cast<unsigned long long>(step))));
-                }
-                return Value::makeArray(result);
+                return Value::makeRangeArray(start, step, static_cast<size_t>(count));
             }));
 
     interp.defineGlobal("contains", Value::makeNativeFunction("contains", 2,

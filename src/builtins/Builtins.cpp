@@ -3,6 +3,8 @@
 #include "testing/TestRunner.h"
 
 void registerBuiltins(RuntimeContext& interp) {
+    interp.defineGlobal("StopIteration", Value::makeStopIteration());
+
     // data
     registerArrayBuiltins(interp);
     registerCSVBuiltins(interp);

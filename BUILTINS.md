@@ -1006,7 +1006,7 @@ out len("hello")  // Returns 5
 out len([1,2,3])  // Returns 3
 ```
 
-**Source**: `src/builtins/data/*.cpp`
+**Source**: `src/builtins/data/Array.cpp`
 
 ### push
 
@@ -1220,9 +1220,9 @@ result = slice("hello", 1, 4)  // Returns "ell"
 
 ### range
 
-**Signature**: `range(end: number) -> array` or `range(start: number, end: number) -> array`
+**Signature**: `range(end: number) -> array`, `range(start: number, end: number) -> array`, or `range(start: number, end: number, step: number) -> array`
 
-**Return**: Array of integers
+**Return**: A lazy, array-compatible range. `len()` and indexing do not materialize its elements; operations that copy or mutate the array may materialize it.
 
 **Tier**: Inferred
 
@@ -1230,9 +1230,26 @@ result = slice("hello", 1, 4)  // Returns "ell"
 ```ez
 r1 = range(5)    // Returns [0,1,2,3,4]
 r2 = range(1,5)  // Returns [1,2,3,4]
+r3 = range(10, 0, -2) // Returns [10,8,6,4,2]
 ```
 
-**Source**: `src/builtins/data/*.cpp`
+**Source**: `src/builtins/data/Array.cpp`
+
+### StopIteration
+
+**Value**: `StopIteration`
+
+**Return**: Unique iterator completion sentinel. A custom iterator's `next()` must return it after its final value; `nil` remains a valid yielded value.
+
+**Example**:
+```ez
+task next() {
+    when done { give StopIteration }
+    give nil
+}
+```
+
+**Source**: `src/builtins/Builtins.cpp`
 
 ### map
 

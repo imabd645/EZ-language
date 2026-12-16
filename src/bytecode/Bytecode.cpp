@@ -230,6 +230,7 @@ static const char* opcodeName(OpCode op) {
         case OpCode::MAKE_DICT_ITERATOR: return "MAKE_DICT_ITERATOR";
         case OpCode::ITER_NEXT_VALUE: return "ITER_NEXT_VALUE";
         case OpCode::ITER_CHECK_DONE: return "ITER_CHECK_DONE";
+        case OpCode::ITER_NORMALIZE: return "ITER_NORMALIZE";
         default: return "UNKNOWN";
     }
 }

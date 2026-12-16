@@ -1,0 +1,69 @@
+out "=== Model iter() validation tests ==="
+
+# iter() may return a plain collection: it is wrapped in a native iterator.
+model ArraySource {
+    task iter() { give [10, 20, 30] }
+}
+collected = []
+get value in ArraySource() {
+    push(collected, value)
+}
+assert(collected == [10, 20, 30], "iter() returning an array should be iterable")
+
+model TupleSource {
+    task iter() { give (1, 2) }
+}
+tupleCount = 0
+get value in TupleSource() {
+    tupleCount = tupleCount + 1
+}
+assert(tupleCount == 2, "iter() returning a tuple should be iterable")
+
+model StringSource {
+    task iter() { give "ab" }
+}
+letters = []
+get ch in StringSource() {
+    push(letters, ch)
+}
+assert(letters == ["a", "b"], "iter() returning a string should be iterable")
+
+# A bad return value is rejected at loop entry, before next() is ever called.
+model BadScalar {
+    init() { self.nextCalls = 0 }
+    task iter() { give 5 }
+    task next() {
+        self.nextCalls = self.nextCalls + 1
+        give StopIteration
+    }
+}
+badScalar = BadScalar()
+scalarCaught = false
+try {
+    get value in badScalar {
+        out value
+    }
+} catch error {
+    scalarCaught = true
+}
+assert(scalarCaught, "iter() returning a number should raise a TypeError")
+assert(badScalar.nextCalls == 0, "the error must happen before any next() call")
+
+# A model returned from iter() must define next().
+model NoNext {
+    task ping() { give 1 }
+}
+model BadModel {
+    task iter() { give NoNext() }
+}
+modelCaught = false
+try {
+    get value in BadModel() {
+        out value
+    }
+} catch error {
+    modelCaught = true
+}
+assert(modelCaught, "iter() returning a model without next() should raise a TypeError")
+
+out "=== Model iter() validation tests passed ==="

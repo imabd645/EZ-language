@@ -289,7 +289,8 @@ void BytecodeVM::run(size_t targetFrameCount) {
         &&handle_MAKE_ITERATOR,
         &&handle_MAKE_DICT_ITERATOR,
         &&handle_ITER_NEXT_VALUE,
-        &&handle_ITER_CHECK_DONE
+        &&handle_ITER_CHECK_DONE,
+        &&handle_ITER_NORMALIZE
     };
     // Tracing is off in every normal run, so mark the check cold: the compiler
     // keeps the cerr call out of line instead of inlining an I/O path into the
@@ -2523,6 +2524,41 @@ void BytecodeVM::run(size_t targetFrameCount) {
                     if ((stackTop - 1)->isStopIteration()) {
                         --stackTop;
                         ip += offset;
+                    }
+                    DISPATCH();
+                }
+                CASE_CODE(ITER_NORMALIZE) {
+                    // Runs once per loop, after MAKE_ITERATOR. For native values it is a
+                    // no-op; for a model it validates the result of iter() so a bad
+                    // return value is reported at loop entry. iter() may return an
+                    // iterator, a model with next(), or a plain array/tuple/string/dict.
+                    Value& top = *(stackTop - 1);
+                    if (top.isIterator()) {
+                        // already a native iterator
+                    } else if (top.isArray()) {
+                        auto kind = top.asArrayPtr()->isRange()
+                            ? EZIterator::Kind::RANGE : EZIterator::Kind::ARRAY;
+                        top = Value::makeIterator(std::make_shared<EZIterator>(kind, top));
+                    } else if (top.isTuple()) {
+                        top = Value::makeIterator(std::make_shared<EZIterator>(EZIterator::Kind::TUPLE, top));
+                    } else if (top.isString()) {
+                        top = Value::makeIterator(std::make_shared<EZIterator>(EZIterator::Kind::STRING, top));
+                    } else if (top.isDictionary()) {
+                        top = Value::makeIterator(std::make_shared<EZIterator>(EZIterator::Kind::DICTIONARY_KEYS, top));
+                    } else if (top.isInstance()) {
+                        auto instance = top.asInstance();
+                        if (!instance->getProperty("next").isCallable()) {
+                            SYNC_IP();
+                            throwException("TypeError", "iterator model '" + instance->klass->name +
+                                "' must define next()");
+                            RAISE_FAULT();
+                        }
+                    } else {
+                        SYNC_IP();
+                        throwException("TypeError",
+                            "iter() must return an iterator, array, tuple, string, dictionary or a model with next(), got a " +
+                            top.typeName() + " value");
+                        RAISE_FAULT();
                     }
                     DISPATCH();
                 }

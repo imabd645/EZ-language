@@ -106,6 +106,10 @@ returns an iterator object (often `self`); `next()` returns each item and then
 the unique `StopIteration` sentinel. `nil` is therefore safe to yield. These
 methods execute as normal EZ frames, so `await` is allowed inside `next()`.
 
+`iter()` may also return an array, tuple, string or dictionary, which is iterated
+natively. Anything else (a number, or a model without `next()`) raises a
+`TypeError` when the loop starts, before `next()` is called.
+
 ```ez
 model Counter {
     init(limit) {

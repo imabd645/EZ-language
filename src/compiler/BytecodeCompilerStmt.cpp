@@ -458,6 +458,9 @@ void BytecodeCompiler::compileGet(const GetStmt& stmt) {
         emitOp(OpCode::MAKE_DICT_ITERATOR);
     } else {
         emitOp(OpCode::MAKE_ITERATOR);
+        // A model's iter() runs as a normal frame; check what it returned here, at
+        // loop entry, instead of failing on the first next().
+        emitOp(OpCode::ITER_NORMALIZE);
     }
     markInitialized();
     emitStoreLocal(iterVar);

@@ -433,7 +433,12 @@ void BytecodeCompiler::compileCall(const CallExpr& expr) {
                 if (id->name == "len" && expr.arguments.size() == 1) {
                     Constant argConst;
                     if (isConstant(expr.arguments[0], argConst) && argConst.type == Constant::Type::STRING) {
-                        emitConstant(Constant(static_cast<long long>(std::get<std::string>(argConst.value).size())));
+                        // len() counts Unicode code points, matching the runtime
+                        // builtin. Using std::string::size() here counted UTF-8
+                        // bytes and made len("héllo") depend on whether the
+                        // argument was folded at compile time or held in a variable.
+                        emitConstant(Constant(static_cast<long long>(
+                            ez_utf8::lengthChars(std::get<std::string>(argConst.value)))));
                         return;
                     }
                 } else if (id->name == "ord" && expr.arguments.size() == 1) {

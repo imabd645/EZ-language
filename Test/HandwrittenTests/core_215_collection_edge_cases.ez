@@ -1,0 +1,84 @@
+// Array, tuple, dictionary and lazy range edge cases.
+out "=== Collection edge cases ==="
+
+assert(len([]) == 0 and len({}) == 0, "empty containers")
+
+# Array mutation and bounds
+a = []
+push(a, 1)
+push(a, 2)
+push(a, 3)
+assert(a == [1, 2, 3], "push order")
+last = pop(a)
+assert(last == 3 and a == [1, 2], "pop returns last")
+assert(slice([10, 20, 30, 40], 1, 3) == [20, 30], "array slice")
+
+neg = false
+try { x = a[-1] } catch e { neg = true }
+assert(neg, "negative array index refused")
+
+oob = false
+try { x = a[99] } catch e { oob = true }
+assert(oob, "array index out of range refused")
+
+# Tuples
+t = (1, "two", true)
+assert(len(t) == 3 and t[0] == 1 and t[1] == "two", "tuple access")
+assert((1, 2) == (1, 2) and (1, 2) != (2, 1), "tuple equality")
+
+# Dictionaries
+d = {}
+d["a"] = 1
+d[""] = "empty key"
+d["nil"] = nil
+assert(has_key(d, "a") and has_key(d, ""), "dict keys incl empty string")
+assert(has_key(d, "nil"), "dict keeps explicit nil value")
+assert(not has_key(d, "missing"), "has_key false for missing")
+assert(len(d) == 3, "dict length counts nil value")
+
+ks = sort(keys(d))
+assert(len(ks) == 3, "keys returns all keys")
+get k in ks {
+    assert(d[k] != nil or k == "nil", "value present for key " + k)
+}
+
+# Nested structures
+nested = {"list": [1, [2, 3]], "flag": true}
+assert(nested["list"][1][0] == 2, "nested array access")
+assert(nested["flag"] == true, "nested bool")
+
+# Utility builtins
+assert(len(flat([[1, [2]], [], [[3]]])) == 3, "flat default depth")
+assert(len(unique([1, 1.0, 2, "2", 2])) == 3, "unique type-aware")
+assert(sort([3, 1, 2]) == [1, 2, 3], "sort numbers")
+assert(sort(["bb", "a", "ccc"], |x, y| { give len(x) - len(y) }) == ["a", "bb", "ccc"], "sort comparator")
+
+# Range laziness / bounds
+r = range(0, 1000000000)
+assert(len(r) == 1000000000, "large lazy range length")
+assert(r[999999999] == 999999999, "large lazy range index")
+negRange = false
+try { x = r[-1] } catch e { negRange = true }
+assert(negRange, "negative range index refused")
+count = 0
+get v in range(0, 1000000000) {
+    count += 1
+    when count == 3 { escape }
+}
+assert(count == 3, "lazy range prefix iteration")
+assert(range(5, 5) == [], "empty range")
+assert(range(5, 0, -2) == [5, 3, 1], "negative step range")
+
+# Mutation during dictionary iteration must be rejected, not silently stale.
+mutCatched = false
+md = {"a": 1, "b": 2}
+try {
+    get k in md {
+        md["c"] = 3
+    }
+} catch e {
+    mutCatched = true
+}
+assert(mutCatched, "dict mutation during iteration rejected")
+
+out "PASS: collection edge cases"

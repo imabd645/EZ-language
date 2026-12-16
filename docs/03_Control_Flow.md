@@ -105,6 +105,9 @@ Models can participate by providing `iter()` and `next()` methods. `iter()`
 returns an iterator object (often `self`); `next()` returns each item and then
 the unique `StopIteration` sentinel. `nil` is therefore safe to yield. These
 methods execute as normal EZ frames, so `await` is allowed inside `next()`.
+Declare `iter()` and `next()` as regular `task`s, not `async task`s: an async
+method returns a future, so it is rejected with a `TypeError` instead of being
+mistaken for an item.
 
 `iter()` may also return an array, tuple, string or dictionary, which is iterated
 natively. Anything else (a number, or a model without `next()`) raises a

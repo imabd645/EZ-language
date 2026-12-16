@@ -1,0 +1,41 @@
+out "=== Async iter()/next() are rejected ==="
+
+// An `async task` returns a future, which the loop used to take for an item. StopIteration
+// then never arrived and the loop ran forever. It is now a TypeError; await inside a normal
+// task next() is the supported way to suspend.
+model AsyncNext {
+    init() { self.calls = 0 }
+    task iter() { give self }
+    async task next() {
+        self.calls = self.calls + 1
+        give StopIteration
+    }
+}
+
+model AsyncIter {
+    async task iter() { give self }
+    task next() { give StopIteration }
+}
+
+nextRejected = false
+nextMessage = ""
+source = AsyncNext()
+try {
+    get item in source { out "unexpected item" }
+} catch error {
+    nextRejected = true
+    nextMessage = str(error)
+}
+assert(nextRejected, "async next() must be rejected instead of looping")
+assert(contains(nextMessage, "next()"), "the error should name next()")
+assert(source.calls == 0, "the async next() body must not have been started")
+
+iterRejected = false
+try {
+    get item in AsyncIter() { out "unexpected item" }
+} catch error {
+    iterRejected = true
+}
+assert(iterRejected, "async iter() must be rejected")
+
+out "=== Async iter()/next() rejection tests passed ==="

@@ -167,6 +167,14 @@ using ezarith::wrapNeg;
 #pragma GCC diagnostic ignored "-Wjump-misses-init"
 #endif
 
+// iter() and next() run as ordinary frames and their return value is used directly.
+// An `async task` returns a future instead, which the loop would take for an item
+// (and never see StopIteration), so reject it up front with a clear message.
+static inline bool iteratorMethodIsAsync(const Value& method) {
+    if (method.isClosure()) return method.asClosure()->function->isAsync;
+    return false;
+}
+
 void BytecodeVM::run(size_t targetFrameCount) {
     if (frames.empty()) return;
 
@@ -2415,6 +2423,12 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             throwException("TypeError", "model '" + instance->klass->name + "' is not iterable: expected iter()");
                             RAISE_FAULT();
                         }
+                        if (iteratorMethodIsAsync(method)) {
+                            SYNC_IP();
+                            throwException("TypeError", "model '" + instance->klass->name +
+                                "' declares iter() as async; declare it as a normal task (await is allowed inside)");
+                            RAISE_FAULT();
+                        }
                         Value callee = method;
                         uint8_t argCount = 0;
                         if (!instance->hasProperty("iter")) {
@@ -2497,6 +2511,12 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         if (!method.isCallable()) {
                             SYNC_IP();
                             throwException("TypeError", "iterator model '" + instance->klass->name + "' must define next()");
+                            RAISE_FAULT();
+                        }
+                        if (iteratorMethodIsAsync(method)) {
+                            SYNC_IP();
+                            throwException("TypeError", "model '" + instance->klass->name +
+                                "' declares next() as async; declare it as a normal task (await is allowed inside)");
                             RAISE_FAULT();
                         }
                         Value callee = method;

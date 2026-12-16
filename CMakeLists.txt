@@ -299,6 +299,7 @@ if(BUILD_TESTING)
         test_iterator_model_async_iter.ez
         test_iterator_model_stop_sentinel.ez
         test_iterator_model_iter_validation.ez
+        test_iterator_model_async_rejected.ez
         test_iterator_nested_async.ez
     )
     foreach(script IN LISTS iterator_edge_test_scripts)

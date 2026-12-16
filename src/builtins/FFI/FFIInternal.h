@@ -115,22 +115,6 @@ inline bool ffiValidateOffset(RuntimeContext& interp, const Value& value, size_t
         offset = static_cast<size_t>(raw);
         return true;
     }
-    inline size_t ffiSafeOffsetValue(const Value& value) {
-        size_t offset = 0;
-        if (value.isInteger()) {
-            long long raw = value.asIntegerUnsafe();
-            if (raw >= 0 && static_cast<uint64_t>(raw) <= static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
-                offset = static_cast<size_t>(raw);
-            }
-        } else if (value.isFloat()) {
-            double raw = value.asFloatUnsafe();
-            if (std::isfinite(raw) && raw >= 0.0 && std::floor(raw) == raw &&
-                raw <= static_cast<double>(std::numeric_limits<size_t>::max())) {
-                offset = static_cast<size_t>(raw);
-            }
-        }
-        return offset;
-    }
     double raw = value.asFloatUnsafe();
     if (!std::isfinite(raw) || raw < 0.0 || std::floor(raw) != raw ||
         raw > static_cast<double>(std::numeric_limits<size_t>::max())) {
@@ -139,6 +123,22 @@ inline bool ffiValidateOffset(RuntimeContext& interp, const Value& value, size_t
     }
     offset = static_cast<size_t>(raw);
     return true;
+}
+inline size_t ffiSafeOffsetValue(const Value& value) {
+    size_t offset = 0;
+    if (value.isInteger()) {
+        long long raw = value.asIntegerUnsafe();
+        if (raw >= 0 && static_cast<uint64_t>(raw) <= static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
+            offset = static_cast<size_t>(raw);
+        }
+    } else if (value.isFloat()) {
+        double raw = value.asFloatUnsafe();
+        if (std::isfinite(raw) && raw >= 0.0 && std::floor(raw) == raw &&
+            raw <= static_cast<double>(std::numeric_limits<size_t>::max())) {
+            offset = static_cast<size_t>(raw);
+        }
+    }
+    return offset;
 }
 
 // ── Crash guard ─────────────────────────────────────────────────────────────

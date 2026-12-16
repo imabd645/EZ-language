@@ -2465,18 +2465,30 @@ void BytecodeVM::run(size_t targetFrameCount) {
                     DISPATCH();
                 }
                 CASE_CODE(ITER_NEXT_VALUE) {
-                    Value value = *(stackTop - 1);
-                    if (value.isIterator()) {
+                    uint32_t exitOffset = READ_INT();
+                    Value& top = *(stackTop - 1);
+                    // Native iterator: peek by reference (no shared_ptr copies) and finish
+                    // with a direct jump. A yielded StopIteration still ends the loop, as
+                    // it always has: it is the one value a loop cannot receive.
+                    if (auto* iterPtr = std::get_if<Value::IteratorPtr>(&top.m_data)) {
                         Value nextValue;
-                        const auto status = value.asIterator()->next(nextValue);
-                        if (status == EZIterator::NextStatus::MODIFIED) {
+                        const auto status = (*iterPtr)->next(nextValue);
+                        if (status == EZIterator::NextStatus::ITEM && !nextValue.isStopIteration()) {
+                            top = std::move(nextValue);
+                            ip += 5;  // skip ITER_CHECK_DONE: opcode(1) + offset(4)
+                        } else if (status != EZIterator::NextStatus::MODIFIED) {
+                            top = Value();
+                            --stackTop;
+                            ip += exitOffset;
+                        } else {
                             SYNC_IP();
                             throwException("RuntimeError", "dictionary changed during iteration");
                             RAISE_FAULT();
                         }
-                        *(stackTop - 1) = status == EZIterator::NextStatus::END
-                            ? Value::makeStopIteration() : std::move(nextValue);
-                    } else if (value.isInstance()) {
+                        DISPATCH();
+                    }
+                    Value value = top;
+                    if (value.isInstance()) {
                         auto instance = value.asInstance();
                         CHECK_VISIBILITY(instance->klass, std::string("next"));
                         Value method = instance->getProperty("next");

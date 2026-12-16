@@ -218,6 +218,7 @@ namespace {
                 case OpCode::JUMP_IF_NIL:
                 case OpCode::JUMP_IF_NOT_NIL:
                 case OpCode::ITER_NEXT:
+                case OpCode::ITER_NEXT_VALUE:
                 case OpCode::ITER_CHECK_DONE:
                 case OpCode::TRY_START:
                     readForwardJump();

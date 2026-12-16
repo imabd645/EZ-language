@@ -482,7 +482,10 @@ void BytecodeCompiler::compileGet(const GetStmt& stmt) {
     loopStack.back().start = loopStart;
 
     emitLoadLocal(iterVar);
-    emitOp(OpCode::ITER_NEXT_VALUE);
+    // Native iterators finish inside ITER_NEXT_VALUE (nextExit) and skip the
+    // ITER_CHECK_DONE that follows it. Model iterators fall through to
+    // ITER_CHECK_DONE once their next() frame returns (modelExit).
+    size_t nextExit = emitJump(OpCode::ITER_NEXT_VALUE);
     size_t exitJump = emitJump(OpCode::ITER_CHECK_DONE);
 
     if (!stmt.valueVariable.empty()) {
@@ -509,6 +512,7 @@ void BytecodeCompiler::compileGet(const GetStmt& stmt) {
     compileStmt(stmt.body);
     emitLoop(loopStart);
 
+    patchJump(nextExit);
     patchJump(exitJump);
 
     // Retrieve loop context again as the stack may have reallocated

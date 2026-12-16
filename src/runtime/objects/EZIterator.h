@@ -48,14 +48,14 @@ struct EZIterator {
         switch (kind) {
             case Kind::ARRAY:
             case Kind::RANGE: {
-                auto array = source.asArrayPtr();
-                if (!array->tryGet(index, value)) return NextStatus::END;
+                const auto& array = *std::get<Value::ArrayPtr>(source.m_data);
+                if (!array.tryGet(index, value)) return NextStatus::END;
                 ++index;
                 return NextStatus::ITEM;
             }
             case Kind::TUPLE: {
-                auto tuple = source.asTuplePtr();
-                if (!tuple->tryGet(index, value)) return NextStatus::END;
+                const auto& tuple = *std::get<Value::TuplePtr>(source.m_data);
+                if (!tuple.tryGet(index, value)) return NextStatus::END;
                 ++index;
                 return NextStatus::ITEM;
             }
@@ -75,7 +75,7 @@ struct EZIterator {
             case Kind::DICTIONARY_ITEMS: {
                 std::string key;
                 Value item;
-                auto status = source.asDictionaryPtr()->nextEntry(dictionaryCursor, key, item);
+                auto status = std::get<Value::DictionaryPtr>(source.m_data)->nextEntry(dictionaryCursor, key, item);
                 if (status == EZDictionary::IterationStatus::MODIFIED) return NextStatus::MODIFIED;
                 if (status == EZDictionary::IterationStatus::END) return NextStatus::END;
                 value = kind == Kind::DICTIONARY_KEYS

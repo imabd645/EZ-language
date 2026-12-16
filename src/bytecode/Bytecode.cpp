@@ -436,6 +436,7 @@ size_t Chunk::disassembleInstruction(size_t offset, const std::vector<std::strin
         case OpCode::JUMP_IF_TRUE:
         case OpCode::JUMP_IF_NIL:
         case OpCode::JUMP_IF_NOT_NIL:
+        case OpCode::ITER_NEXT_VALUE:
         case OpCode::ITER_CHECK_DONE:
         case OpCode::TRY_START: {
             uint32_t jump = (code[offset + 1] << 24) | (code[offset + 2] << 16) | (code[offset + 3] << 8) | code[offset + 4];

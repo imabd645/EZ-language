@@ -182,8 +182,9 @@ enum class OpCode : uint8_t {
     // Appended after END so all previously assigned opcode values remain stable.
     MAKE_ITERATOR,       // Build an iterator, or call model iter() in a normal EZ frame
     MAKE_DICT_ITERATOR,  // Build a key/value iterator for a dictionary or enum
-    ITER_NEXT_VALUE,     // Replace iterator with its next value (model next() is a normal EZ call)
-    ITER_CHECK_DONE      // offset: branch if the value on top is StopIteration
+    ITER_NEXT_VALUE,     // offset: native iterator -> next value, or pop it and branch when exhausted;
+                         // model iterator -> start next() as a normal EZ call (ITER_CHECK_DONE follows)
+    ITER_CHECK_DONE      // offset: branch if the value on top is StopIteration (model next() results only)
 };
 
 // Instruction encoding helpers

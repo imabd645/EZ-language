@@ -5,7 +5,9 @@
 #include "runtime/objects/EZTuple.h"
 #include "runtime/objects/EZArray.h"
 #include "runtime/Utf8.h"
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,6 +38,15 @@ struct EZIterator {
     EZDictionary::IterationCursor dictionaryCursor;
     std::vector<std::pair<std::string, Value>> classEntries;
 
+    // Loop iterators live in the compiler's hidden `<iter>` local and are touched
+    // by one thread, so next() takes no lock for them. Whenever an iterator that
+    // already exists as a Value is consumed (MAKE_ITERATOR on an iterator, or
+    // .next()/.iter() called on one) it is marked shared, and from then on next()
+    // is serialized so tasks on different threads cannot corrupt index/cursor.
+    std::atomic<bool> shared{false};
+    std::mutex nextMutex;
+    void markShared() { shared.store(true, std::memory_order_release); }
+
     EZIterator(Kind kind, Value source)
         : kind(kind), source(std::move(source)) {
         if (kind == Kind::STRING) stringSource = this->source.asStringPtr();
@@ -45,6 +56,14 @@ struct EZIterator {
     }
 
     NextStatus next(Value& value) {
+        if (shared.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> lock(nextMutex);
+            return nextUnlocked(value);
+        }
+        return nextUnlocked(value);
+    }
+
+    NextStatus nextUnlocked(Value& value) {
         switch (kind) {
             case Kind::ARRAY:
             case Kind::RANGE: {

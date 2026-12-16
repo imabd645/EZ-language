@@ -2404,6 +2404,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         iterator->classEntries = std::move(entries);
                         *stackTop++ = Value::makeIterator(iterator);
                     } else if (value.isIterator()) {
+                        value.asIterator()->markShared();  // an existing iterator Value may be shared across tasks
                         *stackTop++ = value;
                     } else if (value.isInstance()) {
                         auto instance = value.asInstance();
@@ -3509,6 +3510,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             }
                             stackTop = this->stackTop;
                         } else if (receiver.isIterator()) {
+                            receiver.asIterator()->markShared();
                             const std::string& propName = std::get<std::string>(frame->function->chunk.getConstant(nameIdx).value);
                             if (propName == "iter" && argCount == 0) {
                                 *start = receiver;

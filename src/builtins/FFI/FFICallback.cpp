@@ -1,6 +1,7 @@
 #include "FFIInternal.h"
 #include <cstring>
 #include <exception>
+#include <list>
 
 // ============================================================================
 // Native -> EZ callbacks. os_ffi_create_callback compiles an EZ function into a
@@ -19,6 +20,7 @@ struct CallbackClosure {
     std::vector<std::string> sigTypes;
     std::string retType;
     size_t activeCalls = 0;
+    std::list<std::string> callbackReturnStrings;
 };
 
 static std::unordered_map<void*, CallbackClosure*> g_callbacks;
@@ -182,9 +184,10 @@ static void ffi_callback_dispatcher(ffi_cif* cif, void* ret, void** args, void* 
             if (result.isNil()) {
                 *(const char**)ret = nullptr;
             } else {
-                thread_local std::string tl_callbackRetStr;
-                tl_callbackRetStr = result.toString();
-                *(const char**)ret = tl_callbackRetStr.c_str();
+                std::string text = result.toString();
+                std::lock_guard<std::mutex> lock(g_callbacksMutex);
+                cb->callbackReturnStrings.push_back(std::move(text));
+                *(const char**)ret = cb->callbackReturnStrings.back().c_str();
             }
         } else if (cb->retType == "void") {
             // do nothing

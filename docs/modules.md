@@ -60,6 +60,8 @@ circular imports continue to report `CircularImportError`.
 
 ```bash
 ez install collections
+# or install into this project's ./lib (takes priority over the global lib):
+ez install collections --local
 ```
 
 then in code:

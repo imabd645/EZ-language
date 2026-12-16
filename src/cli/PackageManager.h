@@ -54,6 +54,14 @@ public:
      */
     void setForce(bool value) { force = value; }
 
+    /**
+     * Install into the current project's ./lib instead of the global
+     * <exe_dir>/lib. Local libraries are searched before the global library
+     * by the compiler, so two apps can use different versions of a package.
+     */
+    void setLocal(bool value) { localInstall = value; }
+    bool isLocal() const { return localInstall; }
+
     // ── install ─────────────────────────────────────────────────────────────
 
     /**
@@ -404,6 +412,7 @@ private:
     std::string root;
     std::string registry;
     bool        force = false;
+    bool        localInstall = false;
 
     static std::string pad(const std::string& s, size_t width) {
         std::string out = s;
@@ -449,13 +458,17 @@ private:
     }
 
     /**
-     * Where installed packages live: <exe_dir>/lib/
+     * Where installed packages live:
+     *   - global (default): <exe_dir>/lib/
+     *   - --local:          <current_working_dir>/lib/
      *
-     * This is the SAME directory the compiler resolves `use "name"` from
-     * (see src/utils/EzLibPath.h). Python-style: one interpreter, one
-     * library folder. Everything installed is immediately importable.
+     * The compiler searches the project-local lib (cwd, then app dir) before
+     * the global interpreter lib, so local installs shadow global packages.
      */
-    static fs::path installBase() { return fs::path(ezLibBaseNoSlash()); }
+    fs::path installBase() const {
+        return localInstall ? fs::path(ezLocalLibBaseNoSlash())
+                            : fs::path(ezLibBaseNoSlash());
+    }
 
     std::string manifestPath() const { return (fs::path(root) / "package.ez").string(); }
     /** The lock describes the shared library root, so it lives beside it. */
@@ -764,7 +777,9 @@ private:
 
     bool installResolved(const std::map<std::string, std::string>& deps,
                          const std::set<std::string>& newlyAdded) {
-        std::cout << "Resolving from " << registry << " ..." << std::endl;
+        std::cout << "Resolving from " << registry << " ..." << std::endl
+                  << "Install location: " << installBase().string()
+                  << (localInstall ? " (local)" : " (global)") << std::endl;
         std::vector<PlannedPackage> plan;
         if (!resolvePlan(deps, plan)) return false;
         if (plan.empty()) {
@@ -896,6 +911,15 @@ private:
         // stderr is not suppressed so pack errors are visible to the publisher.
         std::string excludes = " --exclude=.git --exclude=node_modules"
                                " --exclude=ez.lock --exclude=data --exclude=\"*.tgz\"";
+
+        // A project-local lib created by `ez install --local` should not be
+        // bundled into a published package. Only exclude it when ez owns it
+        // (ez.lock is present), so a hand-authored source `lib/` is left alone.
+        {
+            fs::path absRootCheck = fs::absolute(root, ec);
+            if (fs::exists(absRootCheck / "lib" / "ez.lock"))
+                excludes += " --exclude=\"./lib\"";
+        }
 
         // If the global ezlib directory lives inside the project root, exclude it
         // by its basename to avoid bundling installed dependencies.

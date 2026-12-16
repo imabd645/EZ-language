@@ -22,6 +22,12 @@ void BytecodeCompiler::compileStmt(const StmtPtr& stmt) {
 
     currentLine = stmt->line;
     currentFile = stmt->filename;
+    if (entryFileDir.empty() && !currentFile.empty() &&
+        currentFile != "repl" && currentFile != "main" &&
+        currentFile != "<string>" && currentFile != "-c") {
+        std::string dir = getDirectoryName(currentFile);
+        if (dir != ".") entryFileDir = dir;
+    }
 
     std::visit([this](auto&& arg) {
         using T = std::decay_t<decltype(arg)>;
@@ -998,9 +1004,11 @@ static std::vector<std::string> similarModules(const std::string& wanted) {
     // would match almost anything.
     size_t limit = wanted.size() <= 4 ? 1 : 2;
 
-    std::error_code ec;
-    fs::directory_iterator it(ezLibBase(), ec), end;
-    if (!ec) {
+    // Scan the project-local lib first, then the global interpreter library.
+    for (const std::string& libRoot : { ezLocalLibBase(), ezLibBase() }) {
+        std::error_code ec;
+        fs::directory_iterator it(libRoot, ec), end;
+        if (ec) continue;
         for (; it != end; it.increment(ec)) {
             if (ec) { ec.clear(); break; }
             std::string name = it->path().filename().string();
@@ -1065,7 +1073,9 @@ std::string BytecodeCompiler::moduleNotFound(const std::string& path,
     if (path.find(".ez") == std::string::npos && path.find('/') != std::string::npos) {
         out += "\n  For a file in your project, include the extension:  use \"" + path + ".ez\"";
     }
-    out += "\n  Library root: " + ezLibBase();
+    out += "\n  Library roots:\n    " + ezLocalLibBase();
+    if (!entryFileDir.empty()) out += "\n    " + entryFileDir + "/lib/";
+    out += "\n    " + ezLibBase();
     return out;
 }
 
@@ -1119,7 +1129,21 @@ void BytecodeCompiler::compileUse(const UseStmt& stmt) {
     }
 
     std::string source;
-    std::string ezlibBase = ezLibBase();
+
+    // Project-local libraries take priority over the global interpreter
+    // library. Check both the current working directory's lib/ (where
+    // `ez install --local` puts packages) and the main script directory's
+    // lib/ (the app directory), then fall back to <exe_dir>/lib/.
+    std::vector<std::string> libRoots;
+    auto addLibRoot = [&](std::string root) {
+        if (root.empty()) return;
+        if (root.back() != '/' && root.back() != '\\') root += '/';
+        if (std::find(libRoots.begin(), libRoots.end(), root) == libRoots.end())
+            libRoots.push_back(root);
+    };
+    addLibRoot(ezLocalLibBase());
+    if (!entryFileDir.empty()) addLibRoot(entryFileDir + "/lib/");
+    addLibRoot(ezLibBase());
 
     // ── Step 1: Virtual File System (bundled executables) ──
     bool foundInVFS = false;
@@ -1135,12 +1159,14 @@ void BytecodeCompiler::compileUse(const UseStmt& stmt) {
         "lib/" + path,
         "lib/" + path + ".ez",
         "lib/" + path + "/" + path + ".ez",
-        "lib/" + path + "/main.ez",
-        ezlibBase + path,
-        ezlibBase + path + ".ez",
-        ezlibBase + path + "/" + path + ".ez",
-        ezlibBase + path + "/main.ez"
+        "lib/" + path + "/main.ez"
     };
+    for (const auto& libRoot : libRoots) {
+        vfsKeys.push_back(libRoot + path);
+        vfsKeys.push_back(libRoot + path + ".ez");
+        vfsKeys.push_back(libRoot + path + "/" + path + ".ez");
+        vfsKeys.push_back(libRoot + path + "/main.ez");
+    }
     for (const auto& key : vfsKeys) {
         if (virtualFileSystem.count(key)) {
             source = virtualFileSystem[key];
@@ -1192,41 +1218,45 @@ void BytecodeCompiler::compileUse(const UseStmt& stmt) {
             tryPath(path);
         }
 
-        // 2c. <exe_dir>/lib/ — the single canonical library root
+        // 2c. Project-local lib/ (cwd, then app dir), then <exe_dir>/lib/
         if (!found) {
-            std::string libPath = ezlibBase + path;
+            for (const auto& libRoot : libRoots) {
+                std::string libPath = libRoot + path;
 
-            // Try exact match in lib (e.g. lib/somefile)
-            if (!found) tryPath(libPath);
+                // Try exact match in lib (e.g. lib/somefile)
+                tryPath(libPath);
 
-            // Try with .ez extension (e.g. lib/http.ez)
-            if (!found && path.find(".ez") == std::string::npos) {
-                tryPath(libPath + ".ez");
-            }
-
-            // Try as a directory package
-            if (!found && fs::is_directory(libPath)) {
-                // i) Check package.ez for "main" field
-                std::string pkgEntry = resolvePackageEntry(libPath);
-                if (!pkgEntry.empty()) {
-                    tryPath(libPath + "/" + pkgEntry);
+                // Try with .ez extension (e.g. lib/http.ez)
+                if (!found && path.find(".ez") == std::string::npos) {
+                    tryPath(libPath + ".ez");
                 }
 
-                // ii) <name>/<name>.ez
-                if (!found) {
-                    tryPath(libPath + "/" + path + ".ez");
+                // Try as a directory package
+                if (!found && fs::is_directory(libPath)) {
+                    // i) Check package.ez for "main" field
+                    std::string pkgEntry = resolvePackageEntry(libPath);
+                    if (!pkgEntry.empty()) {
+                        tryPath(libPath + "/" + pkgEntry);
+                    }
+
+                    // ii) <name>/<name>.ez
+                    if (!found) {
+                        tryPath(libPath + "/" + path + ".ez");
+                    }
+
+                    // iii) <name>/main.ez
+                    if (!found) {
+                        tryPath(libPath + "/main.ez");
+                    }
+
+                    // Directory exists but no entry point found
+                    if (!found) {
+                        errorAt(moduleNotFound(path, searched, libPath), currentLine);
+                        return;
+                    }
                 }
 
-                // iii) <name>/main.ez
-                if (!found) {
-                    tryPath(libPath + "/main.ez");
-                }
-
-                // Directory exists but no entry point found
-                if (!found) {
-                    errorAt(moduleNotFound(path, searched, libPath), currentLine);
-                    return;
-                }
+                if (found) break;
             }
 
             if (!found) {

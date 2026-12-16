@@ -184,7 +184,7 @@ completion.
 | `ez watch <file.ez>` | Re-run a script when it changes |
 | `ez test <file.ez>` | Run a script in test mode |
 | `ez <file.ez> --compile` / `--dump` | Compile bytecode or write a disassembly |
-| `ez install [pkg[@range]...]` | Install packages or dependencies from `package.ez` |
+| `ez install [--local] [pkg[@range]...]` | Install packages globally (`<ez>/lib`) or locally (`./lib`) |
 | `ez list` | List installed packages |
 | `ez init <name>` | Scaffold a new package (`main.ez` + `package.ez`) |
 | `ez bundle <file.ez> [out.exe] [options]` | Create a standalone executable |
@@ -229,12 +229,21 @@ of starting the REPL or reading `argv[1]` as a script path.
 ### Installing an `ezlib` package
 
 ```bash
+# Install globally into the interpreter's lib/ folder
 ez install collections
+
+# Install only for this app into ./lib/
+ez install collections --local
 ```
 
 ```ez
 use "collections"
 ```
+
+Local packages in the project's `lib/` directory take priority over globally
+installed packages, so different apps can depend on different versions of the
+same package. `ez uninstall --local <pkg>` and `ez list --local` operate on the
+project-local library.
 
 See [standard-library.md](standard-library.md) for the package ecosystem.
 

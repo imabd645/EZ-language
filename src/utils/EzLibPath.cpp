@@ -1,5 +1,7 @@
 #include "utils/EzLibPath.h"
 
+#include <filesystem>
+
 #ifdef _WIN32
 #include <windows.h>
 // windows.h macros that conflict with EZ token names — clean up immediately.
@@ -55,4 +57,21 @@ std::string ezLibBaseNoSlash() {
     if (!cached.empty()) return cached;
     cached = ezExeDir() + "lib";
     return cached;
+}
+
+
+std::string ezLocalLibBase() {
+    std::error_code ec;
+    std::filesystem::path cwd = std::filesystem::current_path(ec);
+    std::string base = ec ? std::string(".") : cwd.generic_string();
+    if (base.empty()) base = ".";
+    while (base.size() > 1 && base.back() == '/') base.pop_back();
+    if (base == "/") return "/lib/";
+    return base + "/lib/";
+}
+
+std::string ezLocalLibBaseNoSlash() {
+    std::string base = ezLocalLibBase();
+    if (!base.empty() && base.back() == '/') base.pop_back();
+    return base;
 }

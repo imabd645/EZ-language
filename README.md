@@ -1557,7 +1557,7 @@ CLI summary (`ez --help`):
 | `ez watch <file.ez>` | Re-run a script when it changes |
 | `ez test <file.ez>` | Run a script in test mode |
 | `ez <file.ez> --compile` / `--dump` | Compile bytecode or write a disassembly |
-| `ez install [pkg[@range]...]` | Install packages or dependencies from `package.ez` |
+| `ez install [--local] [pkg[@range]...]` | Install packages globally (`<ez>/lib`) or locally (`./lib`) |
 | `ez list`, `search`, `info`, `uninstall` | Manage installed packages |
 | `ez bundle <file.ez> [out.exe] [options]` | Create a standalone executable |
 | `ez permissions <file.ez>` | List capabilities requested by a script |
@@ -1579,7 +1579,7 @@ documented builtin entries.
 
 ## 📚 The `ezlib` Standard Library (external)
 
-The [`ezlib`](https://github.com/imabd645/ezlib) repository is a separate registry of EZ-language packages installed with `ez install <name>` to `C:\ezlib\`. Packages such as `math`, `crypto`, `db`/`orm`, `pdf`, `fs`, `os`, `datetime`, `regex`, `collections`, `test`, `log`, `thread`, `gui`, `serve`, `http`, and `ai` — along with higher-level fluent wrappers like the `gui.window()...` chained API and the `game`/`ezgame` module used in the Snake/Flappy Bird/Fighter Jets demos — are implemented in **EZ itself** on top of the C++ runtime primitives described above (mainly the `os_*` FFI and `gui_*` raw builtins).
+The [`ezlib`](https://github.com/imabd645/ezlib) repository is a separate registry of EZ-language packages installed with `ez install <name>` into the interpreter's `lib/` folder. Use `ez install <name> --local` to install into the current project's `lib/` instead; local packages take priority over global ones so each app can use its own package versions. Packages such as `math`, `crypto`, `db`/`orm`, `pdf`, `fs`, `os`, `datetime`, `regex`, `collections`, `test`, `log`, `thread`, `gui`, `serve`, `http`, and `ai` — along with higher-level fluent wrappers like the `gui.window()...` chained API and the `game`/`ezgame` module used in the Snake/Flappy Bird/Fighter Jets demos — are implemented in **EZ itself** on top of the C++ runtime primitives described above (mainly the `os_*` FFI and `gui_*` raw builtins).
 
 Because that repository is not part of this codebase, this README does **not** document its exact function signatures — refer to `ezlib` directly for that API surface. What *is* guaranteed by this repository is the underlying C++ runtime surface: the value types, operators, control flow, OOP system, type checker, the builtins listed in [Built-in Functions](#-built-in-functions-c-runtime), the FFI (`os_*`), and the raw GUI primitives (`gui_*`) that any `ezlib` package is ultimately built on.
 

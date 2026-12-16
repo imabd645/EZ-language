@@ -838,9 +838,12 @@ static void showCommandHelp(const std::string& command) {
     } else if (command == "version" || command == "--version" || command == "-v") {
         std::cout << "Usage: ez --version\nPrint the interpreter version.\n";
     } else if (command == "install" || command == "i" || command == "add") {
-        std::cout << "Usage: ez install [--force] [pkg[@range]...]\n"
+        std::cout << "Usage: ez install [--local] [--force] [pkg[@range]...]\n"
                      "Install package(s), or packages declared in package.ez.\n"
-                     "Options: --force, -f   Replace an existing installation\n";
+                     "Options:\n"
+                     "  --local, -L    Install into ./lib instead of the global <ez>/lib\n"
+                     "                 (local packages override global ones for this app)\n"
+                     "  --force, -f    Replace an existing installation\n";
     } else if (command == "bundle") {
         std::cout << "Usage: ez bundle <entry.ez> [output.exe] [options]\n"
                      "Options: --gui, --icon <file.ico>, --static, --dynamic,\n"
@@ -849,8 +852,8 @@ static void showCommandHelp(const std::string& command) {
         std::cout << "Usage: ez permissions <script.ez>\n"
                      "List filesystem, network, process, and FFI capabilities used by a script.\n";
     } else if (command == "uninstall" || command == "remove" || command == "rm") {
-        std::cout << "Usage: ez uninstall <package>\n"
-                     "Remove an installed package.\n";
+        std::cout << "Usage: ez uninstall [--local] <package>\n"
+                     "Remove an installed package (use --local for ./lib).\n";
     } else if (command == "search") {
         std::cout << "Usage: ez search <query>\n"
                      "Search the package registry.\n";
@@ -1691,12 +1694,14 @@ int cli_main(int argc, char* argv[]) {
 
         if (cmd == "install" || cmd == "i" || cmd == "add") {
             PackageManager pm;
-            // Packages install into the shared library root, so --force is what
-            // permits replacing a directory ez did not put there.
+            // --force permits replacing a directory ez did not put there;
+            // --local installs into the current directory's lib/ instead of
+            // the shared interpreter library.
             std::vector<std::string> names;
             for (int i = firstCommandArg; i < argc; i++) {
                 std::string arg = argv[i];
                 if (arg == "--force" || arg == "-f") pm.setForce(true);
+                else if (arg == "--local" || arg == "-L") pm.setLocal(true);
                 else if (!arg.empty() && arg[0] == '-') {
                     std::cerr << "Unknown install option: " << arg << "\n"
                               << "Run 'ez help install' for valid options.\n";
@@ -1714,12 +1719,24 @@ int cli_main(int argc, char* argv[]) {
             return allOk ? 0 : 1;
         }
         else if (cmd == "uninstall" || cmd == "remove" || cmd == "rm") {
-            if (firstCommandArg >= argc) {
-                std::cerr << "Usage: ez uninstall <package>" << std::endl;
+            bool local = false;
+            std::string target;
+            for (int i = firstCommandArg; i < argc; i++) {
+                std::string arg = argv[i];
+                if (arg == "--local" || arg == "-L") local = true;
+                else if (!arg.empty() && arg[0] == '-') {
+                    std::cerr << "Unknown uninstall option: " << arg << "\n";
+                    return 2;
+                }
+                else if (target.empty()) target = arg;
+            }
+            if (target.empty()) {
+                std::cerr << "Usage: ez uninstall [--local] <package>" << std::endl;
                 return 2;
             }
             PackageManager pm;
-            return pm.uninstall(argv[firstCommandArg]) ? 0 : 1;
+            pm.setLocal(local);
+            return pm.uninstall(target) ? 0 : 1;
         }
         else if (cmd == "search") {
             if (firstCommandArg >= argc) {
@@ -1807,6 +1824,10 @@ int cli_main(int argc, char* argv[]) {
         }
         else if (cmd == "list" || cmd == "ls") {
             PackageManager pm;
+            for (int i = firstCommandArg; i < argc; i++) {
+                std::string arg = argv[i];
+                if (arg == "--local" || arg == "-L") pm.setLocal(true);
+            }
             pm.listInstalled();
             return 0;
         }

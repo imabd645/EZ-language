@@ -59,6 +59,8 @@ static void resolveAndBundleUseStatements(
         std::vector<std::pair<std::string, std::string>>& filesToPack)
 {
     std::string ezlibBase = ezLibBase();
+    std::string localLibBase = "lib/";
+    std::string appLibBase = fileDir + "/lib/";
 
     Lexer lexer(source, fileDir);
     auto tokens = lexer.tokenize();
@@ -71,12 +73,20 @@ static void resolveAndBundleUseStatements(
             // Build search paths matching compiler resolution order:
             // 1. Relative to importing file's directory (compiler Step 0)
             // 2. Exact path as typed
-            // 3. ezlib base paths
+            // 3. project-local lib/ (cwd and app dir), then global ezlib
             std::vector<std::string> searchPaths = {
                 fileDir + "/" + usePath,
                 fileDir + "/" + usePath + ".ez",
                 usePath,
                 usePath + ".ez",
+                localLibBase + usePath,
+                localLibBase + usePath + ".ez",
+                localLibBase + usePath + "/" + usePath + ".ez",
+                localLibBase + usePath + "/main.ez",
+                appLibBase + usePath,
+                appLibBase + usePath + ".ez",
+                appLibBase + usePath + "/" + usePath + ".ez",
+                appLibBase + usePath + "/main.ez",
                 ezlibBase + usePath,
                 ezlibBase + usePath + ".ez",
                 ezlibBase + usePath + "/" + usePath + ".ez",
@@ -98,6 +108,8 @@ static void resolveAndBundleUseStatements(
                 std::vector<std::string> dirCandidates = {
                     fileDir + "/" + usePath,
                     usePath,
+                    localLibBase + usePath,
+                    appLibBase + usePath,
                     ezlibBase + usePath
                 };
                 for (const auto& dirPath : dirCandidates) {

@@ -135,6 +135,10 @@ private:
     // Compilation state
     size_t currentLine;
     std::string currentFile;
+    // Directory of the top-level script (empty when not known). Used so an
+    // app's own <app_dir>/lib is searched before the global interpreter lib
+    // even when the interpreter is launched from a different working dir.
+    std::string entryFileDir;
     bool hadError;
     std::string errorMessage;
     

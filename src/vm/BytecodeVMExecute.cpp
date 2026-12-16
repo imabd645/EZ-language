@@ -1174,7 +1174,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                 CASE_CODE(INC_LOCAL) {
                     Value& v = frame->slots[READ_BYTE()];
                     if (__builtin_expect(v.isInteger(), 1)) { // INTEGER fast path
-                        v = Value(v.asIntegerUnsafe() + 1LL);
+                        v = Value(wrapAdd(v.asIntegerUnsafe(), 1LL));
                     } else if (v.isFloat()) { // NUMBER (double)
                         v = Value(v.asFloatUnsafe() + 1.0);
                     } else {
@@ -1185,7 +1185,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                 CASE_CODE(DEC_LOCAL) {
                     Value& v = frame->slots[READ_BYTE()];
                     if (__builtin_expect(v.isInteger(), 1)) { // INTEGER fast path
-                        v = Value(v.asIntegerUnsafe() - 1LL);
+                        v = Value(wrapSub(v.asIntegerUnsafe(), 1LL));
                     } else if (v.isFloat()) { // NUMBER (double)
                         v = Value(v.asFloatUnsafe() - 1.0);
                     } else {
@@ -1198,7 +1198,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                     {
                         Value& v = stackTop[-1];
                         if (v.isInteger()) {
-                            v = Value(-v.asInteger());
+                            v = Value(wrapNeg(v.asInteger()));
                         } else if (v.isFloat()) {
                             v = Value(-v.asFloat());
                         } else if (v.isInstance()) {

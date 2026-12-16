@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/) once a stable 1.0 API is declared.
 Until then, minor versions may include breaking changes.
 
-## [Unreleased]
+## [5.6.0] - 2026-12-17
+
+See the [v5.6.0 release notes](docs/release-notes-v5.6.0.md) for the full
+feature, fix, compatibility, and testing summary.
 
 ### Fixed
 - An empty UDP datagram is delivered by `UdpSocket.recv()`; it used to be dropped,
@@ -113,7 +116,8 @@ Pre-4.0 history predates this changelog and is not fully itemized here. Highligh
 
 For full commit-level detail on any version, see the [commit history](https://github.com/imabd645/EZ-language/commits/main).
 
-[Unreleased]: https://github.com/imabd645/EZ-language/compare/v5.5.1...main
+[Unreleased]: https://github.com/imabd645/EZ-language/compare/v5.6.0...main
+[5.6.0]: https://github.com/imabd645/EZ-language/compare/v5.5.1...v5.6.0
 [5.5.1]: https://github.com/imabd645/EZ-language/compare/v5.5.0...v5.5.1
 [5.5.0]: https://github.com/imabd645/EZ-language/compare/v5.4.0...v5.5.0
 [5.4.0]: https://github.com/imabd645/EZ-language/compare/v5.3.0...v5.4.0

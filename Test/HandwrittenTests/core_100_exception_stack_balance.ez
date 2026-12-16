@@ -1,0 +1,11 @@
+out "--- Exception unwind stack balance ---"
+c = 0
+repeat i = 0 to 140000 {
+    try {
+        x = 1/0
+    } catch e {
+        c += 1
+    }
+}
+assert(c == 140001, "every caught ZeroDivisionError should run the catch body")
+out "PASS: 140001 caught exceptions leave the value stack balanced"

@@ -3008,7 +3008,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 closeUpvalues(frames.back().slots);
                                 frames.pop_back(); frameUpvalues.pop_back();
                             }
-                            stackTop = tb.stackTop;
+                            this->stackTop = tb.stackTop;
                             LOAD_FRAME();
                             ip = tb.catchIp;
                             *stackTop++ = exc;
@@ -3062,7 +3062,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 closeUpvalues(frames.back().slots);
                                 frames.pop_back(); frameUpvalues.pop_back();
                             }
-                            stackTop = tb.stackTop;
+                            this->stackTop = tb.stackTop;
                             LOAD_FRAME();
                             ip = tb.catchIp;
                             *stackTop++ = exc;
@@ -3118,7 +3118,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             closeUpvalues(frames.back().slots);
                             frames.pop_back(); frameUpvalues.pop_back();
                         }
-                        stackTop = tb.stackTop;
+                        this->stackTop = tb.stackTop;
                         LOAD_FRAME();
                         ip = tb.catchIp;
                         *stackTop++ = pendingException;

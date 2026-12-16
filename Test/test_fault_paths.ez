@@ -60,7 +60,8 @@ check("call-depth overflow", overflow() == "caught")
 out ""
 out "== natives failing inside a try =="
 task nativeFail(x) { try { give parse_json(x) } catch (e) { give "caught" } }
-check("parse_json on a bare scalar", nativeFail("5") == "caught")
+check("parse_json on a bare scalar", nativeFail("5") == 5)
+check("parse_json on malformed input", nativeFail("not json") == "caught")
 check("parse_json on empty input", nativeFail("") == "caught")
 check("parse_json on valid input", nativeFail("[7]")[0] == 7)
 task numFail(x) { try { give num(x) } catch (e) { give "caught" } }
@@ -72,7 +73,7 @@ task raisesButDoesNotCatch(x) { give parse_json(x) }
 task callerCatches(x) {
     try { raisesButDoesNotCatch(x)  give "no error" } catch (e) { give "caught" }
 }
-check("caller's try catches a native fault", callerCatches("5") == "caught")
+check("caller's try catches a native fault", callerCatches("not json") == "caught")
 check("caller's try lets success through", callerCatches("[1]") == "no error")
 
 out ""
@@ -84,7 +85,7 @@ task rethrows(x) {
     try { give parse_json(x) } catch (e) { throw "wrapped: " + str(e) }
 }
 task catchesRethrow(x) { try { give rethrows(x) } catch (e) { give "caught" } }
-check("throw from inside a catch", catchesRethrow("5") == "caught")
+check("throw from inside a catch", catchesRethrow("not json") == "caught")
 check("rethrow path passes success through", catchesRethrow("[2]")[0] == 2)
 
 out ""

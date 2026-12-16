@@ -1,0 +1,95 @@
+out "=== Exception unwind edge cases ==="
+
+vals = [10, 20, 30]
+
+# A fault during expression/call-argument evaluation must restore the exact
+# stack baseline rather than leaving operands behind.
+caught = 0
+try { x = vals[0] + vals[1] + (1/0) + vals[2] } catch e { caught += 1 }
+assert(caught == 1 and vals[0] == 10 and vals[2] == 30, "fault restores operand stack")
+
+task add3(a, b, c) { give a + b + c }
+caught = 0
+try { y = add3(vals[0], 2/0, vals[2]) } catch e { caught += 1 }
+assert(caught == 1 and vals[1] == 20, "fault inside call arguments")
+
+# 140,001 mixed runtime faults would exceed the 256K slot stack if the fault
+# path still leaked its operands (it previously crashed at ~131,151).
+n = 140001
+i = 0
+divc = 0
+modc = 0
+idxc = 0
+typec = 0
+while i < n {
+    kind = i % 4
+    when kind == 0 {
+        try { x = 1/0 } catch e { divc += 1 }
+    } other when kind == 1 {
+        try { x = 1 % 0 } catch e { modc += 1 }
+    } other when kind == 2 {
+        try { x = vals[99] } catch e { idxc += 1 }
+    } other {
+        try { x = len(123) } catch e { typec += 1 }
+    }
+    i += 1
+}
+assert(divc == 35001, "division faults counted")
+assert(modc == 35000, "modulo faults counted")
+assert(idxc == 35000, "index faults counted")
+assert(typec == 35000, "type faults counted")
+assert(vals[0] == 10 and vals[1] == 20 and vals[2] == 30, "stack balanced after mixed faults")
+
+# FINALLY_END path: inner try/finally, caught outside.
+fc = 0
+catchc = 0
+repeat i = 0 to 140000 {
+    try {
+        try { x = 1/0 } finally { fc += 1 }
+    } catch e { catchc += 1 }
+}
+assert(fc == 140001 and catchc == 140001, "try/finally stack balanced")
+
+# Fault inside a called task unwinds frames and stack cleanly.
+task wrapper(flag) {
+    when flag { give 1/0 }
+    give 42
+}
+tc = 0
+okc = 0
+repeat i = 0 to 140000 {
+    when i % 2 == 0 {
+        try { x = wrapper(true) } catch e { tc += 1 }
+    } other {
+        when wrapper(false) == 42 { okc += 1 }
+    }
+}
+assert(tc == 70001 and okc == 70000, "task call fault unwinds cleanly")
+
+# Re-throwing a caught exception across nested handlers.
+innerC = 0
+outerC = 0
+repeat i = 0 to 5000 {
+    try {
+        try { x = 1/0 } catch e { innerC += 1  throw e }
+    } catch e2 { outerC += 1 }
+}
+assert(innerC == 5001 and outerC == 5001, "rethrow through nested catch")
+
+# Deep non-tail recursion hits the depth limit and is catchable; repeating it
+# also verifies frame/stack restoration after a large unwind.
+task rec(n) {
+    x = rec(n + 1)
+    give x + 1
+}
+recCaught = false
+try { rec(0) } catch e { recCaught = true }
+assert(recCaught, "recursion overflow is catchable")
+recCount = 0
+repeat i = 0 to 1000 {
+    try { x = rec(0) } catch e { recCount += 1 }
+}
+assert(recCount == 1001, "repeated deep unwinds")
+assert(2 + 2 == 4 and len(vals) == 3, "runtime healthy afterwards")
+
+out "PASS: exception unwind edge cases"

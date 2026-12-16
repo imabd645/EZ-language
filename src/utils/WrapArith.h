@@ -31,6 +31,12 @@ inline long long wrapMul(long long a, long long b) {
 inline long long wrapNeg(long long a) {
     return (long long)(0ULL - (unsigned long long)a);
 }
+inline long long wrapRangeValue(long long start, long long step, size_t index) {
+    const unsigned long long startBits = static_cast<unsigned long long>(start);
+    const unsigned long long stepBits = static_cast<unsigned long long>(step);
+    const unsigned long long indexBits = static_cast<unsigned long long>(index);
+    return static_cast<long long>(startBits + stepBits * indexBits);
+}
 
 // True when `a / b` (and `a % b`) would be undefined behaviour: division by
 // zero, or LLONG_MIN / -1 whose quotient is not representable.

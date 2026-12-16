@@ -3,6 +3,7 @@
 
 #include "runtime/Value.h"
 #include "RecursiveTeardown.h"
+#include "utils/WrapArith.h"
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -43,10 +44,8 @@ private:
         std::vector<Value> materialized;
         materialized.reserve(rangeCount);
         for (size_t i = 0; i < rangeCount; ++i) {
-            const auto offset = static_cast<unsigned long long>(i) *
-                                static_cast<unsigned long long>(rangeStep);
-            materialized.emplace_back(static_cast<long long>(
-                static_cast<unsigned long long>(rangeStart) + offset));
+            materialized.emplace_back(
+                ezarith::wrapRangeValue(rangeStart, rangeStep, i));
         }
         elements = std::move(materialized);
         rangeBacked = false;
@@ -90,10 +89,7 @@ public:
         std::shared_lock<std::shared_mutex> lk(array_mutex);
         if (rangeBacked) {
             if (index >= rangeCount) return false;
-            const auto offset = static_cast<unsigned long long>(index) *
-                                static_cast<unsigned long long>(rangeStep);
-            value = Value(static_cast<long long>(
-                static_cast<unsigned long long>(rangeStart) + offset));
+            value = Value(ezarith::wrapRangeValue(rangeStart, rangeStep, index));
             return true;
         }
         if (index >= elements.size()) return false;
@@ -131,10 +127,8 @@ public:
         std::shared_lock<std::shared_mutex> lk(array_mutex);
         if (rangeBacked) {
             if (rangeCount == 0) return Value();
-            const auto offset = static_cast<unsigned long long>(rangeCount - 1) *
-                                static_cast<unsigned long long>(rangeStep);
-            return Value(static_cast<long long>(
-                static_cast<unsigned long long>(rangeStart) + offset));
+            return Value(ezarith::wrapRangeValue(
+                rangeStart, rangeStep, rangeCount - 1));
         }
         return elements.empty() ? Value() : elements.back();
     }
@@ -142,10 +136,7 @@ public:
         std::shared_lock<std::shared_mutex> lk(array_mutex);
         if (rangeBacked) {
             if (i >= rangeCount) return Value();
-            const auto offset = static_cast<unsigned long long>(i) *
-                                static_cast<unsigned long long>(rangeStep);
-            return Value(static_cast<long long>(
-                static_cast<unsigned long long>(rangeStart) + offset));
+            return Value(ezarith::wrapRangeValue(rangeStart, rangeStep, i));
         }
         if (i >= elements.size()) return Value();
         return elements[i]; 
@@ -173,10 +164,8 @@ public:
             std::vector<Value> copy;
             copy.reserve(rangeCount);
             for (size_t i = 0; i < rangeCount; ++i) {
-                const auto offset = static_cast<unsigned long long>(i) *
-                                    static_cast<unsigned long long>(rangeStep);
-                copy.emplace_back(static_cast<long long>(
-                    static_cast<unsigned long long>(rangeStart) + offset));
+                copy.emplace_back(
+                    ezarith::wrapRangeValue(rangeStart, rangeStep, i));
             }
             return copy;
         }

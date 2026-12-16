@@ -1,0 +1,39 @@
+out "=== Range materialization cap tests ==="
+
+huge = range(0, 1000000000)
+assert(len(huge) == 1000000000, "a huge range is still O(1) to measure")
+assert(huge[999999999] == 999999999, "a huge range is still O(1) to index")
+
+# Lazy iteration never materializes, so exiting early from a huge range is cheap.
+visited = 0
+get n in huge {
+    visited = visited + 1
+    when visited == 5 {
+        escape
+    }
+}
+assert(visited == 5, "iterating a huge range should be lazy")
+
+# Anything that needs real storage is refused with a catchable error.
+pushCaught = false
+try {
+    push(huge, 1)
+} catch error {
+    pushCaught = true
+}
+assert(pushCaught, "push on a huge range should raise instead of exhausting memory")
+
+sortCaught = false
+try {
+    sort(range(0, 1000000000))
+} catch error {
+    sortCaught = true
+}
+assert(sortCaught, "sort on a huge range should raise instead of exhausting memory")
+
+# Ranges under the cap still convert transparently.
+small = range(0, 10)
+push(small, 10)
+assert(len(small) == 11 and small[10] == 10, "a small range materializes on mutation")
+
+out "=== Range materialization cap tests passed ==="

@@ -292,6 +292,7 @@ if(BUILD_TESTING)
         test_iterator_array_control.ez
         test_iterator_range_directions.ez
         test_iterator_range_large.ez
+        test_iterator_range_materialize_cap.ez
         test_iterator_string_codepoints.ez
         test_iterator_dictionary_nil_values.ez
         test_iterator_dictionary_mutation.ez

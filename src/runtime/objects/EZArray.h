@@ -10,6 +10,8 @@
 #include <shared_mutex>
 #include <mutex>
 #include <cstdint>
+#include <stdexcept>
+#include <string>
 
 struct EZArray {
     mutable std::shared_mutex array_mutex;
@@ -21,8 +23,23 @@ private:
     long long rangeStep = 1;
     size_t rangeCount = 0;
 
+    // A range is O(1) to create, iterate, index and measure, but turning it into
+    // real storage costs 16+ bytes per element. Refuse absurd conversions with a
+    // catchable error instead of letting a builtin run the process out of memory
+    // (range(0, 1000000000) followed by sort/push/join).
+    static constexpr size_t kMaxMaterializedRange = 50000000;
+
+    void checkMaterializableLocked() const {
+        if (rangeBacked && rangeCount > kMaxMaterializedRange) {
+            throw std::length_error(
+                "range of " + std::to_string(rangeCount) + " elements is too large to convert to an array (limit " +
+                std::to_string(kMaxMaterializedRange) + "); iterate it with `get` instead");
+        }
+    }
+
     void materializeLocked() {
         if (!rangeBacked) return;
+        checkMaterializableLocked();
         std::vector<Value> materialized;
         materialized.reserve(rangeCount);
         for (size_t i = 0; i < rangeCount; ++i) {
@@ -152,6 +169,7 @@ public:
     std::vector<Value> getElementsCopy() const {
         std::shared_lock<std::shared_mutex> lk(array_mutex);
         if (rangeBacked) {
+            checkMaterializableLocked();
             std::vector<Value> copy;
             copy.reserve(rangeCount);
             for (size_t i = 0; i < rangeCount; ++i) {

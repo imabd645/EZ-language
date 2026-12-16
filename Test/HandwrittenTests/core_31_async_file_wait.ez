@@ -28,11 +28,19 @@ check("200 unawaited writes stay in order", ordered)
 // The blocking forms must not deadlock on a loop-completed future.
 a = File(path, "r", true)
 check("sync() on an async read", len(sync(a.readAll())) > 0)
+await a.close()
 b = File(path, "r", true)
 check("awaitTimeout on an async read", len(awaitTimeout(b.readAll(), 5000)) > 0)
+await b.close()
 c = File(path, "r", true)
 d = File(path, "r", true)
-check("awaitAny on async reads", len(awaitAny([c.readLine(), d.readLine()])) > 0)
+cf = c.readLine()
+df = d.readLine()
+check("awaitAny on async reads", len(awaitAny([cf, df])) > 0)
+await cf
+await df
+await c.close()
+await d.close()
 
 neg = false
 rf = File(path, "r")

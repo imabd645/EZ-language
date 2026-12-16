@@ -252,6 +252,14 @@ auto fileClass = std::make_shared<EZClass>("File");
                 return Value();
             }
 
+            // Always open in binary mode so the C runtime does not silently
+            // translate newlines. On Windows text mode libstdc++'s stream
+            // position tracking gets out of sync after read() on files with
+            // CRLF (File.tell() returned 470 instead of 4), and mixed
+            // seek/read/write on "rw" files drifted. Line endings are handled
+            // consistently across platforms instead (LF on write, trailing
+            // CR stripped by readLine for files authored with CRLF).
+            flags |= std::ios::binary;
             auto fs = std::make_shared<std::fstream>(path, flags);
             if (!fs->is_open()) {
                 interp.throwException("FileNotFoundError",
@@ -289,12 +297,16 @@ auto fileClass = std::make_shared<EZClass>("File");
             if (isFileAsync(instance)) {
                 return runFileAsync(fs, ioMtx, [](std::fstream& s) -> Value {
                     std::string line;
-                    if (std::getline(s, line)) return Value(line);
+                    if (std::getline(s, line)) {
+                        if (!line.empty() && line.back() == '\r') line.pop_back();
+                        return Value(line);
+                    }
                     return Value();
                 });
             }
             std::string line;
             if (std::getline(*fs, line)) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
                 return Value(line);
             }
             return Value(); // nil at EOF

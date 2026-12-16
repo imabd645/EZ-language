@@ -106,7 +106,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0LL);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(uint64_t), Value(0LL));
             uint64_t val = 0;
             SAFE_MEMORY_OP(interp, val = *(uint64_t*)(base + offset));
@@ -121,7 +121,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0LL);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(int64_t), Value(0LL));
             int64_t val = 0;
             SAFE_MEMORY_OP(interp, val = *(int64_t*)(base + offset));
@@ -133,7 +133,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(int64_t), Value());
             SAFE_MEMORY_OP(interp, *(int64_t*)(base + offset) = (int64_t)args[2].asNumber(););
             return Value();
@@ -144,7 +144,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0LL);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(uint32_t), Value(0LL));
             uint32_t val = 0;
             SAFE_MEMORY_OP(interp, val = *(uint32_t*)(base + offset));
@@ -156,7 +156,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0LL);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(int32_t), Value(0LL));
             int32_t val = 0;
             SAFE_MEMORY_OP(interp, val = *(int32_t*)(base + offset));
@@ -168,7 +168,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(uint32_t), Value());
             SAFE_MEMORY_OP(interp, *(uint32_t*)(base + offset) = (uint32_t)args[2].asNumber(););
             return Value();
@@ -179,7 +179,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(int32_t), Value());
             SAFE_MEMORY_OP(interp, *(int32_t*)(base + offset) = (int32_t)args[2].asNumber(););
             return Value();
@@ -192,7 +192,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0LL);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(uint16_t), Value(0LL));
             uint16_t val = 0;
             SAFE_MEMORY_OP(interp, val = *(uint16_t*)(base + offset));
@@ -204,7 +204,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0LL);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(int16_t), Value(0LL));
             int16_t val = 0;
             SAFE_MEMORY_OP(interp, val = *(int16_t*)(base + offset));
@@ -216,7 +216,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(uint16_t), Value());
             SAFE_MEMORY_OP(interp, *(uint16_t*)(base + offset) = (uint16_t)args[2].asNumber(););
             return Value();
@@ -227,7 +227,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(int16_t), Value());
             SAFE_MEMORY_OP(interp, *(int16_t*)(base + offset) = (int16_t)args[2].asNumber(););
             return Value();
@@ -238,7 +238,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(uint64_t), Value());
             SAFE_MEMORY_OP(interp, *(uint64_t*)(base + offset) = (uint64_t)args[2].asNumber(););
             return Value();
@@ -249,7 +249,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0.0);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(float), Value(0.0));
             float val = 0;
             SAFE_MEMORY_OP(interp, val = *(float*)(base + offset));
@@ -261,7 +261,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(float), Value());
             SAFE_MEMORY_OP(interp, *(float*)(base + offset) = (float)args[2].asFloat(););
             return Value();
@@ -272,7 +272,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0.0);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(double), Value(0.0));
             double val = 0;
             SAFE_MEMORY_OP(interp, val = *(double*)(base + offset));
@@ -284,7 +284,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(double), Value());
             SAFE_MEMORY_OP(interp, *(double*)(base + offset) = args[2].asFloat(););
             return Value();
@@ -295,7 +295,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0.0);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(double), Value(0.0));
             double val = 0;
             SAFE_MEMORY_OP(interp, val = *(double*)(base + offset));
@@ -307,7 +307,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(double), Value());
             SAFE_MEMORY_OP(interp, *(double*)(base + offset) = args[2].asFloat(););
             return Value();
@@ -318,7 +318,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0.0);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(double), Value(0.0));
             double val = 0;
             SAFE_MEMORY_OP(interp, val = *(double*)(base + offset));
@@ -330,7 +330,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(double), Value());
             SAFE_MEMORY_OP(interp, *(double*)(base + offset) = args[2].asFloat(););
             return Value();
@@ -341,7 +341,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber()) return Value(0LL);
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(uint8_t), Value(0LL));
             uint8_t val = 0;
             SAFE_MEMORY_OP(interp, val = *(base + offset));
@@ -353,7 +353,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isNumber()) return Value();
             uint8_t* base = reinterpret_cast<uint8_t*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             FFI_BOUNDS(interp, args, sizeof(uint8_t), Value());
             SAFE_MEMORY_OP(interp, *(base + offset) = (uint8_t)args[2].asNumber());
             return Value();
@@ -380,7 +380,7 @@ void registerFFIMemory(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             if (!ffiIsPointerValue(args[0]) || !args[1].isNumber() || !args[2].isString()) return Value();
             char* base = reinterpret_cast<char*>(ffiPointerAddress(args[0]));
-            size_t offset = (size_t)args[1].asNumber();
+            size_t offset = ffiSafeOffsetValue(args[1]);
             std::string text = args[2].asString();
             // Include the trailing NUL in the bounds check so the whole memcpy is
             // validated against the destination allocation.

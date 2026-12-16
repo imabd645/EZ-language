@@ -101,6 +101,45 @@ inline uintptr_t ffiPointerAddress(const Value& value) {
 // the allocation is smaller than the cap would break every sensible use; the
 // right answer is to lower the cap to the end of the block.
 size_t ffiClampToBlock(uintptr_t addr, size_t requested);
+inline bool ffiValidateOffset(RuntimeContext& interp, const Value& value, size_t& offset) {
+    if (!value.isNumber()) {
+        interp.runtimeError("FFI memory offset must be a finite non-negative integer", 0, "");
+        return false;
+    }
+    if (value.isInteger()) {
+        long long raw = value.asIntegerUnsafe();
+        if (raw < 0 || static_cast<uint64_t>(raw) > static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
+            interp.runtimeError("FFI memory offset out of range", 0, "");
+            return false;
+        }
+        offset = static_cast<size_t>(raw);
+        return true;
+    }
+    inline size_t ffiSafeOffsetValue(const Value& value) {
+        size_t offset = 0;
+        if (value.isInteger()) {
+            long long raw = value.asIntegerUnsafe();
+            if (raw >= 0 && static_cast<uint64_t>(raw) <= static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
+                offset = static_cast<size_t>(raw);
+            }
+        } else if (value.isFloat()) {
+            double raw = value.asFloatUnsafe();
+            if (std::isfinite(raw) && raw >= 0.0 && std::floor(raw) == raw &&
+                raw <= static_cast<double>(std::numeric_limits<size_t>::max())) {
+                offset = static_cast<size_t>(raw);
+            }
+        }
+        return offset;
+    }
+    double raw = value.asFloatUnsafe();
+    if (!std::isfinite(raw) || raw < 0.0 || std::floor(raw) != raw ||
+        raw > static_cast<double>(std::numeric_limits<size_t>::max())) {
+        interp.runtimeError("FFI memory offset must be a finite non-negative integer", 0, "");
+        return false;
+    }
+    offset = static_cast<size_t>(raw);
+    return true;
+}
 
 // ── Crash guard ─────────────────────────────────────────────────────────────
 // A bad native call or pointer dereference must surface as a catchable EZ error
@@ -123,8 +162,11 @@ void posixFfiInstallHandlers();
 // One-line guard for the read/write builtins. `retExpr` is what to return on a
 // rejected access (nil for writes, a zero Value for reads).
 #define FFI_BOUNDS(interp, args, accessSize, retExpr) \
-    do { if (!ffiBoundsCheck((interp), ffiPointerAddress((args)[0]), \
-                             (size_t)(args)[1].asNumber(), (accessSize))) return retExpr; } while(0)
+    do { \
+        size_t __ffiOffset = 0; \
+        if (!ffiValidateOffset((interp), (args)[1], __ffiOffset)) return retExpr; \
+        if (!ffiBoundsCheck((interp), ffiPointerAddress((args)[0]), __ffiOffset, (accessSize))) return retExpr; \
+    } while(0)
 
 #ifdef _WIN32
 #ifdef _MSC_VER

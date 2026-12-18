@@ -59,8 +59,9 @@ circular imports continue to report `CircularImportError`.
 ## Installing packages
 
 Packages included with the interpreter are already available by name from its
-adjacent `lib/` directory. For example, `use "math"` works without running
-`ez install`.
+adjacent `lib/` directory. This includes utility and data-format packages such
+as `args`, `color`, `csv`, `decimal`, `ini`, `math`, `semver`, `text`, `toml`,
+`validate`, `xml`, and `yaml`; these work without running `ez install`.
 
 ```bash
 ez install collections

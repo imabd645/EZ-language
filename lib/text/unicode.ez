@@ -1,0 +1,70 @@
+# ============================================================================
+# text/unicode.ez — character-based helpers
+#
+# EZ strings are UTF-8 text addressed by CHARACTER: len(), substr(), indexOf(),
+# ord() and chr() all work in characters (code points), so
+#
+#   len("café")   -> 4      len("日本") -> 2      ord("é") -> 233
+#
+# This file used to walk the string byte by byte, treating ord() as a UTF-8 lead
+# byte. That was right when len() counted bytes; now that it counts characters it
+# split every non-ASCII string into garbage ("café" became "caf" plus a stray
+# character), so the helpers below are plain character loops.
+# ============================================================================
+
+# How many bytes a UTF-8 character occupies, given its LEAD BYTE (0-255). Kept
+# for callers that inspect raw byte data; the functions below do not use it.
+export task charWidth(leadByte) {
+    when leadByte < 128 { give 1 }
+    when leadByte < 192 { give 1 }
+    when leadByte < 224 { give 2 }
+    when leadByte < 240 { give 3 }
+    give 4
+}
+
+# A string as a list of characters, each one a complete string.
+export task chars(text) {
+    body = str(text)
+    total = len(body)
+    result = []
+    i = 0
+    while i < total {
+        push(result, substr(body, i, 1))
+        i = i + 1
+    }
+    give result
+}
+
+export task charCount(text) { give len(str(text)) }
+
+# Characters `start` through `start + count - 1`; clamped to the string.
+export task charSlice(text, start, count) {
+    body = str(text)
+    at = start
+    when at < 0 { at = 0 }
+    limit = at + count
+    when limit > len(body) { limit = len(body) }
+    when limit <= at { give "" }
+    give substr(body, at, limit - at)
+}
+
+export task charAt(text, index) {
+    letters = chars(text)
+    when index < 0 or index >= len(letters) { give nil }
+    give letters[index]
+}
+
+# Reversing by byte would shred every multi-byte character.
+export task reverseText(text) {
+    result = ""
+    get ch in chars(text) { result = ch + result }
+    give result
+}
+
+export task isAscii(text) {
+    body = str(text)
+    repeat i = 0 to len(body) - 1 {
+        when ord(substr(body, i, 1)) > 127 { give false }
+    }
+    give true
+}

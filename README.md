@@ -1579,9 +1579,11 @@ documented builtin entries.
 
 ## 📚 Standard Library and `ezlib`
 
-This repository ships EZ-language modules in [`lib/`](lib/), including the
-`math` package. CMake copies this directory beside the interpreter, and release
-installers include it, so bundled packages can be imported directly:
+This repository ships EZ-language modules in [`lib/`](lib/), including
+`args`, `color`, `csv`, `decimal`, `ini`, `math`, `semver`, `text`, `toml`,
+`validate`, `xml`, and `yaml`, alongside the system and I/O packages. CMake
+copies this directory beside the interpreter, and release installers include
+it, so bundled packages can be imported directly:
 
 ```ez
 use "math"
@@ -1592,8 +1594,8 @@ Additional packages are available from the separate
 [`ezlib`](https://github.com/imabd645/ezlib) registry with `ez install <name>`.
 Use `ez install <name> --local` to install into the current project's `lib/`;
 project-local packages take priority over the interpreter's bundled modules.
-See [the standard library guide](docs/user/07_Standard_Library.md) and
-[math API documentation](lib/math/README.md) for details.
+See [the standard library guide](docs/user/07_Standard_Library.md) and the
+individual package READMEs for API details.
 
 ---
 

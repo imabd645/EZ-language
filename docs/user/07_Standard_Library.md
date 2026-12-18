@@ -20,6 +20,24 @@ methods, vectors and matrices, complex numbers, polynomials, and online
 statistics. See [`lib/math/README.md`](../../lib/math/README.md) for its API,
 error behavior, numeric limits, and tests.
 
+## Other bundled packages
+
+These packages are available without `ez install`:
+
+| Package | Purpose | API guide |
+|---|---|---|
+| `args` | Command-line options and positional arguments | [`args`](../../lib/args/README.md) |
+| `color` | Terminal colors and styling | [`color`](../../lib/color/README.md) |
+| `csv` | CSV parsing, writing, and row utilities | [`csv`](../../lib/csv/README.md) |
+| `decimal` | Fixed-point decimal and money arithmetic | [`decimal`](../../lib/decimal/README.md) |
+| `ini` | INI configuration parsing and serialization | [`ini`](../../lib/ini/README.md) |
+| `semver` | Semantic version parsing and comparison | [`semver`](../../lib/semver/README.md) |
+| `text` | Unicode-aware string and text utilities | [`text`](../../lib/text/README.md) |
+| `toml` | TOML configuration parsing and serialization | [`toml`](../../lib/toml/README.md) |
+| `validate` | Chainable schema validation | [`validate`](../../lib/validate/README.md) |
+| `xml` | XML parsing, querying, and building | [`xml`](../../lib/xml/README.md) |
+| `yaml` | YAML parsing and serialization | [`yaml`](../../lib/yaml/README.md) |
+
 ---
 
 ## 1. 💻 The `os` Library Package

@@ -235,6 +235,36 @@ Nested block comments are supported:
    Still outer */
 ```
 
+### Version Requirement (`#ez-version`)
+
+A script or module can declare which EZ releases it is written for. The
+interpreter reads this line **before parsing**, so a file that needs a newer (or
+older) EZ is refused with a clear message instead of a syntax error.
+
+```ez
+#ez-version ^5.6
+
+out "runs only on EZ 5.x, version 5.6 or newer"
+```
+
+It must appear in the header of the file: before any code, though blank lines,
+comments, a `#!/usr/bin/env ez` shebang and a BOM may come first. To older
+interpreters it is just a comment.
+
+| Constraint | Meaning |
+|------------|---------|
+| `5.6` or `>=5.6` | 5.6.0 or newer (minimum version) |
+| `^5.6` | `>=5.6.0 <6.0.0`: same major version (recommended) |
+| `~5.6` | `>=5.6.0 <5.7.0`: same minor version |
+| `>=5.6 <6.0` | explicit range; clauses are space-separated, all must hold |
+| `=5.6.0` | exactly that version |
+
+Imported modules may carry their own `#ez-version` line; each is checked when the
+module is loaded. `ez file.ez --compile` stores the combined requirement (the
+script's plus its modules') in the `.ezc` header (format `EZC5`), and the
+interpreter checks it before reading any bytecode. `ez bundle` rejects a script
+the bundling interpreter cannot satisfy. `--ignore-version` skips the check.
+
 ## Identifiers
 
 Identifiers must start with a letter or underscore, followed by letters, digits, or underscores.

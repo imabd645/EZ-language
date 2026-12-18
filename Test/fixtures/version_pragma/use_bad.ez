@@ -1,0 +1,2 @@
+use "mod_bad.ez"
+out greet()

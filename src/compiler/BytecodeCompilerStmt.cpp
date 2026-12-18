@@ -1,3 +1,4 @@
+#include "utils/VersionPragma.h"
 #include "runtime/NumberFormat.h"
 #include <fstream>
 #include <sstream>
@@ -1329,6 +1330,18 @@ void BytecodeCompiler::compileUse(const UseStmt& stmt) {
         {
             extern void EZ_RegisterSource(const std::string&, const std::string&);
             EZ_RegisterSource(absolutePath, source);
+        }
+
+        // Honour the module's `#ez-version` version requirement before lexing it:
+        // a module written for another EZ may not even tokenize here.
+        {
+            std::string req, verr;
+            if (!ezver::checkSource(source, absolutePath, req, verr)) {
+                errorAt("VersionError: " + verr + "\n"
+                        "\n  This is the `use` that pulled the module in.", currentLine);
+                return;
+            }
+            if (!req.empty()) moduleRequirements.push_back(req);
         }
 
         // Compile the imported file

@@ -19,6 +19,7 @@
 #include "vm/BytecodeVM.h"
 #include "compiler/BytecodeCompiler.h"
 #include "bytecode/serializer/BytecodeSerializer.h"
+#include "utils/VersionPragma.h"
 #include "cli/PackageManager.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -317,6 +318,15 @@ bool bundleFile(const std::string& entryScript, const std::string& outputExe, bo
     // 1. Pack main script
     std::stringstream buffer;
     buffer << entryFile.rdbuf();
+    {
+        // The bundle embeds THIS interpreter, so a `#ez-version` requirement it
+        // cannot meet would only fail later, on the end user's machine.
+        std::string req, verr;
+        if (!ezver::checkSource(buffer.str(), entryScript, req, verr)) {
+            std::cerr << "Error: " << verr << std::endl;
+            return false;
+        }
+    }
     filesToPack.push_back({"__main__.ez", buffer.str()});
     std::cout << "  -> Packed __main__.ez (" << buffer.str().length() << " bytes)\n";
     

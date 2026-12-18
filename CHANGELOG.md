@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/) once a stable 1.0 API is declared.
 Until then, minor versions may include breaking changes.
 
+## [Unreleased]
+
+### Added
+- Version requirement pragma: a `#ez-version ^5.6` line at the top of a script or module
+  declares the EZ releases it supports (`5.6` = minimum, `^` = same major, `~` =
+  same minor, `>=`/`<` ranges). It is checked before parsing, so code written for
+  another EZ is refused with a clear message. Also enforced for `use`d modules,
+  `ez bundle`, and `.ezc` files. `--ignore-version` skips the check.
+- `.ezc` format `EZC5`: the header records the compiler version and the combined
+  version requirement. `EZC4` files still load.
+
 ## [5.6.0] - 2026-12-17
 
 See the [v5.6.0 release notes](docs/release-notes-v5.6.0.md) for the full

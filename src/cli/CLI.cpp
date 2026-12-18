@@ -26,6 +26,7 @@
 #include "cli/PackageManager.h"
 #include "cli/PermissionScanner.h"
 #include "utils/EzLibPath.h"
+#include "utils/VersionPragma.h"
 #include <map>
 #include <filesystem>
 #ifdef _WIN32
@@ -199,7 +200,21 @@ static LONG WINAPI VectoredHandler(PEXCEPTION_POINTERS pExInfo) {
 }
 #endif
 
+// Enforce the script's `#ez-version` version requirement (see utils/VersionPragma.h).
+// Runs on the raw text before lexing, so it also works for files whose syntax
+// this interpreter cannot parse. Returns the requirement ("" if none).
+static std::string enforceVersionOrExit(const std::string& source, const std::string& name) {
+    std::string req, err;
+    if (!ezver::checkSource(source, name, req, err)) {
+        std::cerr << "Error: " << err << std::endl;
+        exit(65);
+    }
+    return req;
+}
+
 void runFromSource(const std::string& source, const std::string& path, bool traceExecution = false) {
+    enforceVersionOrExit(source, path);
+
     // Register source for error reporting (line snippets)
     EZ_RegisterSource(path, source);
 
@@ -281,6 +296,9 @@ void runFile(const std::string& path, bool traceExecution) {
         std::shared_ptr<BytecodeFunction> mainFunc;
         try {
             mainFunc = BytecodeSerializer::deserialize(file, globalSlots);
+        } catch (const ezver::VersionError& e) {
+            std::cerr << "Error: " << path << ": " << e.what() << std::endl;
+            exit(65);
         } catch (const std::exception& e) {
             std::cerr << "Error decoding .ezc file: " << e.what() << std::endl;
             exit(65);
@@ -600,6 +618,9 @@ void compileFileToEzc(const std::string& path) {
         exit(65);
     }
     
+    std::string entryRequirement = enforceVersionOrExit(source, path);
+    BytecodeCompiler::moduleRequirements.clear();
+
     EZ_RegisterSource(path, source);
     Lexer lexer(source, path);
     std::vector<Token> tokens = lexer.tokenize();
@@ -644,8 +665,23 @@ void compileFileToEzc(const std::string& path) {
         std::cerr << "Error: Could not open output file '" << outPath << "'" << std::endl;
         exit(65);
     }
-    BytecodeSerializer::serialize(result.mainFunction, result.globalSlotNames, outFile);
-    std::cout << "Compiled successfully to " << outPath << std::endl;
+    // The .ezc carries the entry script's requirement plus those of every
+    // module compiled into it, so none of them can be bypassed by shipping
+    // the bytecode instead of the source.
+    std::vector<std::string> allRequirements{entryRequirement};
+    allRequirements.insert(allRequirements.end(),
+                           BytecodeCompiler::moduleRequirements.begin(),
+                           BytecodeCompiler::moduleRequirements.end());
+    std::string storedRequirement = ezver::mergeRequirements(allRequirements);
+    if (storedRequirement.empty() && !entryRequirement.empty()) {
+        std::cerr << "Warning: combined version requirements are too long to store; "
+                     "keeping only '" << entryRequirement << "'." << std::endl;
+        storedRequirement = entryRequirement;
+    }
+    BytecodeSerializer::serialize(result.mainFunction, result.globalSlotNames, outFile, storedRequirement);
+    std::cout << "Compiled successfully to " << outPath;
+    if (!storedRequirement.empty()) std::cout << " (requires EZ " << storedRequirement << ")";
+    std::cout << std::endl;
 }
 
 void dumpFileToEzasm(const std::string& path) {
@@ -659,6 +695,8 @@ void dumpFileToEzasm(const std::string& path) {
     buffer << file.rdbuf();
     std::string source = buffer.str();
     
+    enforceVersionOrExit(source, path);
+
     EZ_RegisterSource(path, source);
     Lexer lexer(source, path);
     std::vector<Token> tokens = lexer.tokenize();
@@ -807,6 +845,7 @@ Options:
   --debug                     Include local variables in error tracebacks
   --no-typecheck              Disable the static type checker
   --no-contracts              Disable contract enforcement
+  --ignore-version            Ignore the `#ez-version` version requirement of scripts and .ezc files
   -W, --no-warnings           Suppress compiler warnings
   -v, --version               Print the version
   -h, --help                  Show this help
@@ -1528,6 +1567,9 @@ int cli_main(int argc, char* argv[]) {
             } else if (a == "--no-typecheck") {
                 g_disableTypeCheck = true;
                 argStart++;
+            } else if (a == "--ignore-version") {
+                ezver::ignoreRequirement() = true;
+                argStart++;
             } else if (a == "--no-warnings" || a == "-W" || a == "-no-warnings") {
                 g_noWarnings = true;
                 BytecodeCompiler::suppressWarnings = true;
@@ -1662,6 +1704,8 @@ int cli_main(int argc, char* argv[]) {
                     g_disableContracts = true;
                 } else if (arg == "--no-typecheck") {
                     g_disableTypeCheck = true;
+                } else if (arg == "--ignore-version") {
+                    ezver::ignoreRequirement() = true;
                 } else if (arg == "--no-warnings" || arg == "-W" || arg == "-no-warnings") {
                     g_noWarnings = true;
                     BytecodeCompiler::suppressWarnings = true;
@@ -1921,6 +1965,7 @@ int cli_main(int argc, char* argv[]) {
                 else if (arg == "--debug") g_debugMode = true;
                 else if (arg == "--no-contracts") g_disableContracts = true;
                 else if (arg == "--no-typecheck") g_disableTypeCheck = true;
+                else if (arg == "--ignore-version") ezver::ignoreRequirement() = true;
                 else if (arg == "--watch" || arg == "-w") isWatchMode = true;
                 else if (parseDllOption(arg, argc, argv, i)) {}
                 else g_scriptArgs.push_back(arg);
@@ -1987,6 +2032,8 @@ int cli_main(int argc, char* argv[]) {
                     g_disableContracts = true;
                 } else if (arg == "--no-typecheck") {
                     g_disableTypeCheck = true;
+                } else if (arg == "--ignore-version") {
+                    ezver::ignoreRequirement() = true;
                 } else if (arg == "--no-warnings" || arg == "-W" || arg == "-no-warnings") {
                     g_noWarnings = true;
                     BytecodeCompiler::suppressWarnings = true;
@@ -2006,6 +2053,7 @@ int cli_main(int argc, char* argv[]) {
                 if (g_debugMode) watchArgs.push_back("--debug");
                 if (g_disableContracts) watchArgs.push_back("--no-contracts");
                 if (g_disableTypeCheck) watchArgs.push_back("--no-typecheck");
+                if (ezver::ignoreRequirement()) watchArgs.push_back("--ignore-version");
                 if (g_noWarnings) watchArgs.push_back("--no-warnings");
                 for (const auto& d : DllResolver::cliSearchDirs()) watchArgs.push_back("--dll-path=" + d);
                 for (const auto& a : g_scriptArgs) watchArgs.push_back(a);

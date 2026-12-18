@@ -62,6 +62,13 @@ public:
     static std::unordered_set<std::string> builtinNames;
     static bool suppressWarnings;
 
+    // `#ez-version` version requirements declared by modules pulled in via `use`.
+    // The compiler checks each one against this interpreter as the module is
+    // loaded; the list is kept so `ez --compile` can store the combined
+    // requirement in the .ezc (a compiled program must not outlive the
+    // constraints of the modules baked into it).
+    static std::vector<std::string> moduleRequirements;
+
     // Seed existing global slot for eval() to prevent collisions
     void setGlobalSlot(const std::string& name, uint16_t slot);
 

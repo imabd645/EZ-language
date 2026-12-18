@@ -281,6 +281,12 @@ if(BUILD_TESTING)
             "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
             "-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
             -P "${CMAKE_SOURCE_DIR}/Test/iterator_smoke.cmake")
+    add_test(NAME version_pragma
+        COMMAND "${CMAKE_COMMAND}"
+            "-DEZ_EXECUTABLE=$<TARGET_FILE:ez>"
+            "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+            "-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            -P "${CMAKE_SOURCE_DIR}/Test/version_pragma_smoke.cmake")
     add_test(NAME iterator_collection_edges
         COMMAND "$<TARGET_FILE:ez>" "${CMAKE_SOURCE_DIR}/Test/test_iterator_collection_edges.ez")
     add_test(NAME iterator_model_protocol

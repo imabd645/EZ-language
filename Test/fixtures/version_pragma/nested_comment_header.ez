@@ -1,0 +1,3 @@
+/* license /* nested */ header */
+#ez-version ^99.0
+out "must-not-run"

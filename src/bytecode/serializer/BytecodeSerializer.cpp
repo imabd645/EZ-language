@@ -1,4 +1,5 @@
 #include "bytecode/serializer/BytecodeSerializer.h"
+#include "utils/VersionPragma.h"
 #include <algorithm>
 #include <stdexcept>
 #include <string>
@@ -321,13 +322,29 @@ namespace {
     }
 }
 
-void BytecodeSerializer::serialize(const std::shared_ptr<BytecodeFunction>& func, const std::vector<std::string>& globalSlotNames, std::ostream& out) {
+void BytecodeSerializer::serialize(const std::shared_ptr<BytecodeFunction>& func, const std::vector<std::string>& globalSlotNames, std::ostream& out, const std::string& requirement) {
     // Magic header
     // EZC2: the CLOSURE upvalue descriptor grew from 2 bytes to 3 (the capture
     // index is now 16-bit), so an EZC1 file cannot be decoded by this VM.
     // EZC3: each function carries its call-site name table.
     // EZC4: function declaration attributes are persisted with bytecode.
-    out.write("EZC4", 4);
+    // EZC5: a version block follows the magic -- the version of the compiler
+    //       that wrote the file and the `#ez-version` constraint the program asked
+    //       for. The block's layout is frozen: a LATER format (EZC6, ...) keeps
+    //       it, so an interpreter that cannot read the body can still say
+    //       "compiled by EZ x.y.z, needs a newer interpreter".
+    //         u32 major, u32 minor, u32 patch, u32 len, len bytes of constraint
+    out.write("EZC5", 4);
+    {
+        const ezver::Version cur = ezver::current();
+        uint32_t parts[3] = {static_cast<uint32_t>(cur.major),
+                             static_cast<uint32_t>(cur.minor),
+                             static_cast<uint32_t>(cur.patch)};
+        out.write(reinterpret_cast<const char*>(parts), sizeof(parts));
+        if (requirement.size() > ezver::MAX_CONSTRAINT_LEN)
+            throw std::runtime_error("version requirement is too long to store in .ezc");
+        writeString(requirement, out);
+    }
     
     // Global slot names
     uint32_t slotCount = globalSlotNames.size();
@@ -339,7 +356,7 @@ void BytecodeSerializer::serialize(const std::shared_ptr<BytecodeFunction>& func
     writeFunction(func, out);
 }
 
-std::shared_ptr<BytecodeFunction> BytecodeSerializer::deserialize(std::istream& in, std::vector<std::string>& outGlobalSlotNames) {
+std::shared_ptr<BytecodeFunction> BytecodeSerializer::deserialize(std::istream& in, std::vector<std::string>& outGlobalSlotNames, bool enforceVersion) {
     char magic[4];
     in.read(magic, 4);
     if (in.gcount() != 4) {
@@ -352,11 +369,39 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::deserialize(std::istream& 
     if (tag == "EZC1" || tag == "EZC2" || tag == "EZC3") {
         throw std::runtime_error(
             "This .ezc was produced by an older interpreter (format " + tag +
-            "; this one reads EZC4) and cannot be run by it. "
+            "; this one reads EZC4 and EZC5) and cannot be run by it. "
             "Recompile it from the .ez source.");
     }
-    if (tag != "EZC4") {
-        throw std::runtime_error("Invalid EZC file format: expected an EZC4 header");
+
+    // EZC5 and every later format start with the same frozen version block.
+    const bool newerFormat = tag.size() == 4 && tag.compare(0, 3, "EZC") == 0 &&
+                             tag[3] >= '5' && tag[3] <= '9';
+    if (newerFormat) {
+        uint32_t parts[3];
+        readExact(in, parts, sizeof(parts), "version block");
+        // Cap the length BEFORE allocating: the header is untrusted input.
+        uint32_t reqLen = readPod<uint32_t>(in, "version requirement length");
+        if (reqLen > ezver::MAX_CONSTRAINT_LEN)
+            throw std::runtime_error("Corrupt bytecode: implausible version requirement");
+        std::string requirement(reqLen, '\0');
+        readExact(in, &requirement[0], reqLen, "version requirement");
+        ezver::Version builtBy{static_cast<int>(parts[0]), static_cast<int>(parts[1]),
+                               static_cast<int>(parts[2])};
+
+        if (tag != "EZC5") {
+            throw ezver::VersionError(
+                "This .ezc is format " + tag + " (compiled by EZ " + builtBy.str() +
+                ") and this interpreter (EZ " + ezver::current().str() +
+                ") cannot read it. Upgrade EZ.");
+        }
+        if (enforceVersion && !ezver::ignoreRequirement()) {
+            std::string err;
+            if (!ezver::checkConstraintText(requirement, "This .ezc", err))
+                throw ezver::VersionError(
+                    err + "\n  (compiled by EZ " + builtBy.str() + ")");
+        }
+    } else if (tag != "EZC4") {
+        throw std::runtime_error("Invalid EZC file format: expected an EZC4 or EZC5 header");
     }
     
     uint32_t slotCount = readCount(in, "global slot count");

@@ -1,0 +1,3 @@
+// not a pragma: it comes after code
+out "late"
+#ez-version ^99.0

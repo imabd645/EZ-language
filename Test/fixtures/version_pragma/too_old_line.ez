@@ -1,0 +1,2 @@
+#ez-version >=1.0 <2.0
+out "must-not-run"

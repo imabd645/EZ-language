@@ -1,0 +1,4 @@
+#ez-version ^5.0
+task greet() {
+    give "module-ok"
+}

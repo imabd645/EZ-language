@@ -55,6 +55,7 @@ get person in people {
 - [Quick Start](#-quick-start)
 - [Language Syntax](#-language-syntax)
   - [Comments](#comments)
+  - [Version Requirement](#version-requirement)
   - [Variables & Types](#variables--types)
   - [Strings & Interpolation](#strings--interpolation)
   - [Operators](#operators)
@@ -217,6 +218,39 @@ EZ supports three comment styles:
 // Double-slash comment (line)
 /* Block comment, supports /* nesting */ */
 ```
+
+### Version Requirement
+
+A script or module can declare which EZ releases it is written for with a
+`#ez-version` line at the top of the file. The interpreter checks it **before
+parsing**, so code written for a different EZ is refused with a clear message
+instead of a confusing syntax error. Older interpreters simply see a comment.
+
+```ez
+#ez-version ^5.6
+
+out "runs on EZ 5.6 or newer, but not on EZ 6.0"
+```
+
+| Constraint | Meaning |
+|------------|---------|
+| `5.6` or `>=5.6` | 5.6.0 or newer (minimum version) |
+| `^5.6` | `>=5.6.0 <6.0.0`, same major version (recommended) |
+| `~5.6` | `>=5.6.0 <5.7.0`, same minor version |
+| `>=5.6 <6.0` | explicit range; space-separated clauses must all hold |
+| `=5.6.0` | exactly that version |
+
+```text
+Error: main.ez requires EZ ^6.0, but this is EZ 5.6.0.
+  Upgrade EZ (e.g. `winget install imabd645.EZ`), or lower the
+  `#ez-version` requirement if the script does not need newer features.
+  (Use --ignore-version to run it anyway.)
+```
+
+Place it before any code (blank lines, comments and a `#!/usr/bin/env ez`
+shebang may come first). Imported modules can have their own `#ez-version` line, and
+`ez file.ez --compile` stores the combined requirement in the `.ezc` file, so
+compiled bytecode is checked too. `--ignore-version` skips the check.
 
 ### Variables & Types
 

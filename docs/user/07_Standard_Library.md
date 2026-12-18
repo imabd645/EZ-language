@@ -1,6 +1,24 @@
 # 📦 Standard Library & Builtins
 
-EZ includes a comprehensive, cross-platform standard library accessible via built-in packages in `lib/` and the `ezlib` ecosystem.
+EZ includes a cross-platform standard library in the interpreter's adjacent `lib/` directory, with additional packages available through the `ezlib` ecosystem. Shipped packages, including `math`, are available without installation.
+
+## Mathematics (`math`)
+
+Import the bundled math package directly:
+
+```ez
+use "math"
+
+out sin(PI / 2)                         // 1
+stats = Statistics([2, 4, 4, 6])
+out stats.mean()                        // 4
+out polyEvaluate([1, 0, -1], 3)         // 8
+```
+
+The package also provides number theory, probability distributions, numerical
+methods, vectors and matrices, complex numbers, polynomials, and online
+statistics. See [`lib/math/README.md`](../../lib/math/README.md) for its API,
+error behavior, numeric limits, and tests.
 
 ---
 

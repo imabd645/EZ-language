@@ -1,0 +1,14 @@
+use "math"
+
+task check(name, actual, expected) {
+    when actual == expected {
+        out "[PASS] " + name
+    } other {
+        out "[FAIL] " + name + " expected " + str(expected) + " got " + str(actual)
+    }
+}
+
+check("bundled math constants and trigonometry", nearlyEqual(sin(PI / 2), 1), true)
+check("bundled math statistics", Statistics([2, 4, 6]).mean(), 4)
+check("bundled math polynomial helpers", polyEvaluate([2, 1], 3), 7)
+check("bundled math complex numbers", complex(3, 4).magnitude(), 5)

@@ -73,7 +73,7 @@ get person in people {
 - [GUI Framework (raw builtins)](#-gui-framework)
 - [Bundling Standalone Executables](#-bundling-standalone-executables)
 - [REPL](#-repl)
-- [The `ezlib` Standard Library (external)](#-the-ezlib-standard-library-external)
+- [Standard Library and `ezlib`](#-standard-library-and-ezlib)
 - [Known Gaps & Caveats](#-known-gaps--caveats)
 - [Contributing](#-contributing)
 
@@ -1577,11 +1577,23 @@ documented builtin entries.
 
 ---
 
-## 📚 The `ezlib` Standard Library (external)
+## 📚 Standard Library and `ezlib`
 
-The [`ezlib`](https://github.com/imabd645/ezlib) repository is a separate registry of EZ-language packages installed with `ez install <name>` into the interpreter's `lib/` folder. Use `ez install <name> --local` to install into the current project's `lib/` instead; local packages take priority over global ones so each app can use its own package versions. Packages such as `math`, `crypto`, `db`/`orm`, `pdf`, `fs`, `os`, `datetime`, `regex`, `collections`, `test`, `log`, `thread`, `gui`, `serve`, `http`, and `ai` — along with higher-level fluent wrappers like the `gui.window()...` chained API and the `game`/`ezgame` module used in the Snake/Flappy Bird/Fighter Jets demos — are implemented in **EZ itself** on top of the C++ runtime primitives described above (mainly the `os_*` FFI and `gui_*` raw builtins).
+This repository ships EZ-language modules in [`lib/`](lib/), including the
+`math` package. CMake copies this directory beside the interpreter, and release
+installers include it, so bundled packages can be imported directly:
 
-Because that repository is not part of this codebase, this README does **not** document its exact function signatures — refer to `ezlib` directly for that API surface. What *is* guaranteed by this repository is the underlying C++ runtime surface: the value types, operators, control flow, OOP system, type checker, the builtins listed in [Built-in Functions](#-built-in-functions-c-runtime), the FFI (`os_*`), and the raw GUI primitives (`gui_*`) that any `ezlib` package is ultimately built on.
+```ez
+use "math"
+out sin(PI / 2)
+```
+
+Additional packages are available from the separate
+[`ezlib`](https://github.com/imabd645/ezlib) registry with `ez install <name>`.
+Use `ez install <name> --local` to install into the current project's `lib/`;
+project-local packages take priority over the interpreter's bundled modules.
+See [the standard library guide](docs/user/07_Standard_Library.md) and
+[math API documentation](lib/math/README.md) for details.
 
 ---
 

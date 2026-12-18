@@ -1,0 +1,16 @@
+# EZ Math public entry point.
+# Keep this file intentionally small: importing "math" loads the supported API.
+use "src/errors.ez"
+use "src/constants.ez"
+use "src/core.ez"
+use "src/trigonometry.ez"
+use "src/number_theory.ez"
+use "src/statistics.ez"
+use "src/interpolation.ez"
+use "src/random.ez"
+use "src/probability.ez"
+use "src/numerical.ez"
+use "src/geometry.ez"
+use "src/linear_algebra.ez"
+use "src/complex.ez"
+use "src/polynomials.ez"

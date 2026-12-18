@@ -58,6 +58,10 @@ circular imports continue to report `CircularImportError`.
 
 ## Installing packages
 
+Packages included with the interpreter are already available by name from its
+adjacent `lib/` directory. For example, `use "math"` works without running
+`ez install`.
+
 ```bash
 ez install collections
 # or install into this project's ./lib (takes priority over the global lib):

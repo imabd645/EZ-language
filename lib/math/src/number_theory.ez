@@ -1,0 +1,179 @@
+use "errors.ez"
+use "core.ez"
+
+MAX_INTEGER = 9223372036854775807
+MIN_INTEGER = -9223372036854775807 - 1
+MAX_SAFE_FLOAT_INTEGER = 9007199254740991
+
+task _requireInteger(value, name) {
+    when typeOf(value) != "integer" and typeOf(value) != "float" {
+        throw MathArgumentError(name + " must be a number")
+    }
+    when not isFinite(value) or floor(value) != value {
+        throw MathDomainError(name + " must be a finite integer")
+    }
+    when value < MIN_INTEGER or value > MAX_INTEGER {
+        throw MathRangeError(name + " is outside the signed integer range")
+    }
+    when typeOf(value) == "float" and abs(value) > MAX_SAFE_FLOAT_INTEGER {
+        throw MathRangeError(name + " is too large to represent exactly as a float integer")
+    }
+}
+
+task _addMod(a, b, modulus) {
+    when a >= modulus - b { give a - (modulus - b) }
+    give a + b
+}
+
+task _multiplyMod(a, b, modulus) {
+    result = 0
+    a = a % modulus
+    while b > 0 {
+        when b % 2 == 1 { result = _addMod(result, a, modulus) }
+        b = (b - b % 2) / 2
+        when b > 0 { a = _addMod(a, a, modulus) }
+    }
+    give result
+}
+
+task _powerMod(base, exponent, modulus) {
+    result = 1
+    base = base % modulus
+    while exponent > 0 {
+        when exponent % 2 == 1 {
+            result = _multiplyMod(result, base, modulus)
+        }
+        exponent = (exponent - exponent % 2) / 2
+        when exponent > 0 { base = _multiplyMod(base, base, modulus) }
+    }
+    give result
+}
+
+export task factorial(n) {
+    _requireInteger(n, "factorial(): n")
+    when n < 0 { throw MathDomainError("factorial(): n must be non-negative") }
+    when n > 20 { throw MathOverflowError("factorial(): result exceeds the signed integer range") }
+    result = 1
+    repeat i = 2 to n { result = result * i }
+    give result
+}
+
+export task gcd(a, b) {
+    _requireInteger(a, "gcd(): a")
+    _requireInteger(b, "gcd(): b")
+    when a == MIN_INTEGER or b == MIN_INTEGER {
+        throw MathOverflowError("gcd(): absolute value of the minimum signed integer is not representable")
+    }
+    a = abs(a)
+    b = abs(b)
+    while b != 0 { remainder = a % b  a = b  b = remainder }
+    give a
+}
+
+export task lcm(a, b) {
+    _requireInteger(a, "lcm(): a")
+    _requireInteger(b, "lcm(): b")
+    when a == 0 or b == 0 { give 0 }
+    when a == MIN_INTEGER or b == MIN_INTEGER {
+        throw MathOverflowError("lcm(): absolute value of the minimum signed integer is not representable")
+    }
+    left = abs(a / gcd(a, b))
+    right = abs(b)
+    result = 0
+    while right > 0 {
+        when right % 2 == 1 {
+            when left > MAX_INTEGER - result {
+                throw MathOverflowError("lcm(): result exceeds the signed integer range")
+            }
+            result = result + left
+        }
+        right = (right - right % 2) / 2
+        when right > 0 {
+            when left > MAX_INTEGER - left {
+                throw MathOverflowError("lcm(): result exceeds the signed integer range")
+            }
+            left = left + left
+        }
+    }
+    give result
+}
+
+export task isPrime(n) {
+    when typeOf(n) != "integer" and typeOf(n) != "float" { give false }
+    when not isFinite(n) or floor(n) != n or n < 2 or n > MAX_INTEGER { give false }
+    when typeOf(n) == "float" and n > MAX_SAFE_FLOAT_INTEGER { give false }
+    smallPrimes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]
+    get prime in smallPrimes {
+        when n == prime { give true }
+        when n % prime == 0 { give false }
+    }
+    oddPart = n - 1
+    twos = 0
+    while oddPart % 2 == 0 {
+        oddPart = floor(oddPart / 2)
+        twos = twos + 1
+    }
+    witnesses = [2, 325, 9375, 28178, 450775, 9780504, 1795265022]
+    get witness in witnesses {
+        base = witness % n
+        when base != 0 {
+            value = _powerMod(base, oddPart, n)
+            when value != 1 and value != n - 1 {
+                passed = false
+                witnessRound = 1
+                while witnessRound < twos and not passed {
+                    value = _multiplyMod(value, value, n)
+                    when value == n - 1 { passed = true }
+                    witnessRound = witnessRound + 1
+                }
+                when not passed { give false }
+            }
+        }
+    }
+    give true
+}
+
+export task nextPrime(n) {
+    _requireInteger(n, "nextPrime(): n")
+    when n >= MAX_INTEGER { throw MathRangeError("nextPrime(): no representable larger integer") }
+    candidate = floor(n) + 1
+    when candidate <= 2 { give 2 }
+    when candidate % 2 == 0 { candidate = candidate + 1 }
+    while not isPrime(candidate) {
+        when candidate > MAX_INTEGER - 2 {
+            throw MathRangeError("nextPrime(): no representable larger candidate")
+        }
+        candidate = candidate + 2
+    }
+    give candidate
+}
+
+export task factors(n) {
+    _requireInteger(n, "factors(): n")
+    when n < 1 { throw MathDomainError("factors(): n must be a positive integer") }
+    result = []
+    divisor = 2
+    while divisor <= floor(n / divisor) {
+        while n % divisor == 0 { push(result, divisor)  n = n / divisor }
+        when divisor == 2 { divisor = 3 } other { divisor = divisor + 2 }
+    }
+    when n > 1 { push(result, n) }
+    give result
+}
+
+export task fibonacci(n) {
+    _requireInteger(n, "fibonacci(): n")
+    when n < 0 { throw MathDomainError("fibonacci(): n must be non-negative") }
+    when n > 92 { throw MathOverflowError("fibonacci(): result exceeds the signed integer range") }
+    a = 0
+    b = 1
+    repeat i = 1 to n { next = a + b  a = b  b = next }
+    give a
+}
+
+export task isEven(n) { _requireInteger(n, "isEven(): n")  give n % 2 == 0 }
+export task isOdd(n) { _requireInteger(n, "isOdd(): n")  give n % 2 != 0 }
+export task isPowerOf2(n) {
+    when typeOf(n) != "integer" and typeOf(n) != "float" { give false }
+    give isFinite(n) and n > 0 and n <= MAX_INTEGER and floor(n) == n and (n & (n - 1)) == 0
+}

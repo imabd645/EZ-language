@@ -1,0 +1,289 @@
+use "errors.ez"
+use "core.ez"
+use "trigonometry.ez"
+use "random.ez"
+
+__LANCZOS = [
+    676.5203681218851,
+    -1259.1392167224028,
+    771.32342877765313,
+    -176.61502916214059,
+    12.507343278686905,
+    -0.13857109526572012,
+    0.0000099843695780195716,
+    0.00000015056327351493116
+]
+__MAX_DISTRIBUTION_COUNT = 9007199254740991
+
+task _requireProbabilityNumber(value, name) {
+    when typeOf(value) != "integer" and typeOf(value) != "float" {
+        throw MathArgumentError(name + " must be a number")
+    }
+    when not isFinite(value) {
+        throw MathDomainError(name + " must be finite")
+    }
+}
+
+task _logGamma(value) {
+    shifted = value - 1
+    series = 0.99999999999980993
+    repeat i = 0 to len(__LANCZOS) - 1 {
+        series = series + __LANCZOS[i] / (shifted + i + 1)
+    }
+    t = shifted + 7.5
+    give 0.9189385332046727 + (shifted + 0.5) * ln(t) - t + ln(series)
+}
+
+task _regularizedGammaQ(a, x) {
+    when x == 0 { give 1 }
+    when x < a + 1 {
+        term = 1 / a
+        total = term
+        shiftedA = a
+        iteration = 1
+        converged = false
+        while iteration <= 1000 and not converged {
+            shiftedA = shiftedA + 1
+            term = term * x / shiftedA
+            total = total + term
+            when abs(term) <= abs(total) * 0.000000000000001 {
+                converged = true
+            }
+            iteration = iteration + 1
+        }
+        when not converged {
+            throw MathRangeError("poissonCDF(): gamma series did not converge")
+        }
+        lowerGamma = total * exp(-x + a * ln(x) - _logGamma(a))
+        give clamp(1 - lowerGamma, 0, 1)
+    }
+    b = x + 1 - a
+    c = 1e300
+    d = 1 / b
+    fraction = d
+    iteration = 1
+    converged = false
+    while iteration <= 1000 and not converged {
+        coefficient = -iteration * (iteration - a)
+        b = b + 2
+        d = coefficient * d + b
+        when abs(d) < 1e-300 { d = 1e-300 }
+        c = b + coefficient / c
+        when abs(c) < 1e-300 { c = 1e-300 }
+        d = 1 / d
+        delta = d * c
+        fraction = fraction * delta
+        when abs(delta - 1) <= 0.000000000000001 {
+            converged = true
+        }
+        iteration = iteration + 1
+    }
+    when not converged {
+        throw MathRangeError("poissonCDF(): gamma continued fraction did not converge")
+    }
+    give clamp(exp(-x + a * ln(x) - _logGamma(a)) * fraction, 0, 1)
+}
+
+task _betaContinuedFraction(a, b, x) {
+    sumAB = a + b
+    aPlusOne = a + 1
+    aMinusOne = a - 1
+    c = 1.0
+    d = 1 - sumAB * x / aPlusOne
+    when abs(d) < 1e-300 { d = 1e-300 }
+    d = 1 / d
+    fraction = d
+    iteration = 1
+    converged = false
+    while iteration <= 5000 and not converged {
+        twice = 2 * iteration
+        coefficient = iteration * (b - iteration) * x / ((aMinusOne + twice) * (a + twice))
+        d = 1 + coefficient * d
+        when abs(d) < 1e-300 { d = 1e-300 }
+        c = 1 + coefficient / c
+        when abs(c) < 1e-300 { c = 1e-300 }
+        d = 1 / d
+        fraction = fraction * d * c
+        coefficient = -(a + iteration) * (sumAB + iteration) * x / ((a + twice) * (aPlusOne + twice))
+        d = 1 + coefficient * d
+        when abs(d) < 1e-300 { d = 1e-300 }
+        c = 1 + coefficient / c
+        when abs(c) < 1e-300 { c = 1e-300 }
+        d = 1 / d
+        delta = d * c
+        fraction = fraction * delta
+        when abs(delta - 1) <= 0.000000000001 { converged = true }
+        iteration = iteration + 1
+    }
+    when not converged {
+        throw MathRangeError("binomialCDF(): beta continued fraction did not converge")
+    }
+    give fraction
+}
+
+task _regularizedBeta(a, b, x) {
+    when x <= 0 { give 0 }
+    when x >= 1 { give 1 }
+    factor = exp(_logGamma(a + b) - _logGamma(a) - _logGamma(b) + a * ln(x) + b * ln(1 - x))
+    when x < (a + 1) / (a + b + 2) {
+        give clamp(factor * _betaContinuedFraction(a, b, x) / a, 0, 1)
+    }
+    give clamp(1 - factor * _betaContinuedFraction(b, a, 1 - x) / b, 0, 1)
+}
+
+export task normalPDF(x, mean = 0, stddev = 1) {
+    _requireProbabilityNumber(x, "normalPDF(): x")
+    _requireProbabilityNumber(mean, "normalPDF(): mean")
+    _requireProbabilityNumber(stddev, "normalPDF(): stddev")
+    when stddev <= 0 { throw MathDomainError("normalPDF(): stddev must be positive") }
+    z = (x - mean) / stddev
+    give exp(-0.5 * z * z) / (stddev * 2.5066282746310002)
+}
+
+export task normalCDF(x, mean = 0, stddev = 1) {
+    _requireProbabilityNumber(x, "normalCDF(): x")
+    _requireProbabilityNumber(mean, "normalCDF(): mean")
+    _requireProbabilityNumber(stddev, "normalCDF(): stddev")
+    when stddev <= 0 { throw MathDomainError("normalCDF(): stddev must be positive") }
+    z = (x - mean) / stddev
+    absoluteZ = abs(z)
+    t = 1 / (1 + 0.2316419 * absoluteZ)
+    polynomial = (((((1.330274429 * t - 1.821255978) * t + 1.781477937) * t - 0.356563782) * t + 0.319381530) * t)
+    tail = 0.3989422804014327 * exp(-0.5 * z * z) * polynomial
+    when z >= 0 { give 1 - tail }
+    give tail
+}
+
+export task uniformPDF(x, minBound, maxBound) {
+    _requireProbabilityNumber(x, "uniformPDF(): x")
+    _requireProbabilityNumber(minBound, "uniformPDF(): lower")
+    _requireProbabilityNumber(maxBound, "uniformPDF(): upper")
+    when minBound >= maxBound { throw MathDomainError("uniformPDF(): lower must be less than upper") }
+    when x < minBound or x > maxBound { give 0 }
+    give 1 / (maxBound - minBound)
+}
+
+export task uniformCDF(x, minBound, maxBound) {
+    _requireProbabilityNumber(x, "uniformCDF(): x")
+    _requireProbabilityNumber(minBound, "uniformCDF(): lower")
+    _requireProbabilityNumber(maxBound, "uniformCDF(): upper")
+    when minBound >= maxBound { throw MathDomainError("uniformCDF(): lower must be less than upper") }
+    when x <= minBound { give 0 }
+    when x >= maxBound { give 1 }
+    give (x - minBound) / (maxBound - minBound)
+}
+
+export task exponentialPDF(x, rate) {
+    _requireProbabilityNumber(x, "exponentialPDF(): x")
+    _requireProbabilityNumber(rate, "exponentialPDF(): rate")
+    when rate <= 0 { throw MathDomainError("exponentialPDF(): rate must be positive") }
+    when x < 0 { give 0 }
+    give rate * exp(-rate * x)
+}
+
+export task exponentialCDF(x, rate) {
+    _requireProbabilityNumber(x, "exponentialCDF(): x")
+    _requireProbabilityNumber(rate, "exponentialCDF(): rate")
+    when rate <= 0 { throw MathDomainError("exponentialCDF(): rate must be positive") }
+    when x <= 0 { give 0 }
+    give 1 - exp(-rate * x)
+}
+
+export task bernoulliPMF(outcome, probability) {
+    _requireProbabilityNumber(probability, "bernoulliPMF(): probability")
+    when probability < 0 or probability > 1 {
+        throw MathDomainError("bernoulliPMF(): probability must be in [0, 1]")
+    }
+    when outcome == 1 { give probability }
+    when outcome == 0 { give 1 - probability }
+    give 0
+}
+
+export task binomialPMF(trials, successes, probability) {
+    when typeOf(trials) != "integer" or typeOf(successes) != "integer" or trials < 0 {
+        throw MathArgumentError("binomialPMF(): trials and successes must be non-negative integers")
+    }
+    when trials > __MAX_DISTRIBUTION_COUNT {
+        throw MathRangeError("binomialPMF(): trials exceed exact integer precision")
+    }
+    _requireProbabilityNumber(probability, "binomialPMF(): probability")
+    when probability < 0 or probability > 1 {
+        throw MathDomainError("binomialPMF(): probability must be in [0, 1]")
+    }
+    when successes < 0 or successes > trials { give 0 }
+    when probability == 0 { when successes == 0 { give 1 }  give 0 }
+    when probability == 1 { when successes == trials { give 1 }  give 0 }
+    logCombination = _logGamma(trials + 1) - _logGamma(successes + 1) - _logGamma(trials - successes + 1)
+    give exp(logCombination + successes * ln(probability) + (trials - successes) * ln(1 - probability))
+}
+
+export task binomialCDF(trials, successes, probability) {
+    when typeOf(trials) != "integer" or typeOf(successes) != "integer" or trials < 0 {
+        throw MathArgumentError("binomialCDF(): trials and successes must be non-negative integers")
+    }
+    when trials > __MAX_DISTRIBUTION_COUNT {
+        throw MathRangeError("binomialCDF(): trials exceed exact integer precision")
+    }
+    _requireProbabilityNumber(probability, "binomialCDF(): probability")
+    when probability < 0 or probability > 1 {
+        throw MathDomainError("binomialCDF(): probability must be in [0, 1]")
+    }
+    when successes < 0 { give 0 }
+    when successes >= trials { give 1 }
+    when probability == 0 { give 1 }
+    when probability == 1 { give 0 }
+    variance = trials * probability * (1 - probability)
+    when variance >= 1000000 {
+        z = (successes + 0.5 - trials * probability) / sqrt(variance)
+        skew = (1 - 2 * probability) / sqrt(variance)
+        correction = skew * (1 - z * z) * normalPDF(z) / 6
+        give clamp(normalCDF(z) + correction, 0, 1)
+    }
+    give _regularizedBeta(trials - successes, successes + 1, 1 - probability)
+}
+
+export task poissonPMF(count, rate) {
+    when typeOf(count) != "integer" or count < 0 {
+        throw MathArgumentError("poissonPMF(): count must be a non-negative integer")
+    }
+    when count > __MAX_DISTRIBUTION_COUNT {
+        throw MathRangeError("poissonPMF(): count exceeds exact integer precision")
+    }
+    _requireProbabilityNumber(rate, "poissonPMF(): rate")
+    when rate < 0 { throw MathDomainError("poissonPMF(): rate must be non-negative") }
+    when rate == 0 { when count == 0 { give 1 }  give 0 }
+    give exp(count * ln(rate) - rate - _logGamma(count + 1))
+}
+
+export task poissonCDF(count, rate) {
+    when typeOf(count) != "integer" {
+        throw MathArgumentError("poissonCDF(): count must be an integer")
+    }
+    when count > __MAX_DISTRIBUTION_COUNT {
+        throw MathRangeError("poissonCDF(): count exceeds exact integer precision")
+    }
+    _requireProbabilityNumber(rate, "poissonCDF(): rate")
+    when rate < 0 { throw MathDomainError("poissonCDF(): rate must be non-negative") }
+    when count < 0 { give 0 }
+    when rate == 0 { give 1 }
+    give _regularizedGammaQ(count + 1, rate)
+}
+
+export task sampleUniform(minBound = 0, maxBound = 1) {
+    give randFloat(minBound, maxBound)
+}
+
+export task sampleExponential(rate) {
+    _requireProbabilityNumber(rate, "sampleExponential(): rate")
+    when rate <= 0 { throw MathDomainError("sampleExponential(): rate must be positive") }
+    u = randFloat(0, 1)
+    give -ln(1 - u) / rate
+}
+
+export task sampleBernoulli(probability) {
+    _requireProbabilityNumber(probability, "sampleBernoulli(): probability")
+    when probability < 0 or probability > 1 {
+        throw MathDomainError("sampleBernoulli(): probability must be in [0, 1]")
+    }
+    give randFloat(0, 1) < probability
+}

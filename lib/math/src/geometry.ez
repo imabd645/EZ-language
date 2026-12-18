@@ -1,0 +1,53 @@
+use "errors.ez"
+use "core.ez"
+use "trigonometry.ez"
+
+task _requireGeometryNumber(value, name) {
+    when typeOf(value) != "integer" and typeOf(value) != "float" {
+        throw MathArgumentError(name + " must be a number")
+    }
+    when not isFinite(value) { throw MathDomainError(name + " must be finite") }
+}
+
+export task dist2D(x1, y1, x2, y2) {
+    _requireGeometryNumber(x1, "dist2D(): x1")
+    _requireGeometryNumber(y1, "dist2D(): y1")
+    _requireGeometryNumber(x2, "dist2D(): x2")
+    _requireGeometryNumber(y2, "dist2D(): y2")
+    give _mathHypot2(x2 - x1, y2 - y1)
+}
+
+export task dist3D(x1, y1, z1, x2, y2, z2) {
+    _requireGeometryNumber(x1, "dist3D(): x1")
+    _requireGeometryNumber(y1, "dist3D(): y1")
+    _requireGeometryNumber(z1, "dist3D(): z1")
+    _requireGeometryNumber(x2, "dist3D(): x2")
+    _requireGeometryNumber(y2, "dist3D(): y2")
+    _requireGeometryNumber(z2, "dist3D(): z2")
+    give _mathHypot3(x2 - x1, y2 - y1, z2 - z1)
+}
+
+export task manhattan2D(x1, y1, x2, y2) {
+    _requireGeometryNumber(x1, "manhattan2D(): x1")
+    _requireGeometryNumber(y1, "manhattan2D(): y1")
+    _requireGeometryNumber(x2, "manhattan2D(): x2")
+    _requireGeometryNumber(y2, "manhattan2D(): y2")
+    give abs(x2 - x1) + abs(y2 - y1)
+}
+
+export task angleBetween(x1, y1, x2, y2) {
+    _requireGeometryNumber(x1, "angleBetween(): x1")
+    _requireGeometryNumber(y1, "angleBetween(): y1")
+    _requireGeometryNumber(x2, "angleBetween(): x2")
+    _requireGeometryNumber(y2, "angleBetween(): y2")
+    give atan2(y2 - y1, x2 - x1)
+}
+
+export task pointOnCircle(cx, cy, radius, angleRad) {
+    _requireGeometryNumber(cx, "pointOnCircle(): cx")
+    _requireGeometryNumber(cy, "pointOnCircle(): cy")
+    _requireGeometryNumber(radius, "pointOnCircle(): radius")
+    _requireGeometryNumber(angleRad, "pointOnCircle(): angleRad")
+    when radius < 0 { throw MathDomainError("pointOnCircle(): radius must be non-negative") }
+    give { "x": cx + radius * cos(angleRad), "y": cy + radius * sin(angleRad) }
+}

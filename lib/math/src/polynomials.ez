@@ -1,0 +1,93 @@
+use "errors.ez"
+use "core.ez"
+use "numerical.ez"
+
+task _polynomialCoefficients(coefficients, name) {
+    when typeOf(coefficients) != "array" or len(coefficients) == 0 {
+        throw MathArgumentError(name + " must be a non-empty coefficient array")
+    }
+    get coefficient in coefficients {
+        when typeOf(coefficient) != "integer" and typeOf(coefficient) != "float" {
+            throw MathArgumentError(name + " coefficients must be numbers")
+        }
+        when not isFinite(coefficient) {
+            throw MathDomainError(name + " coefficients must be finite")
+        }
+    }
+}
+
+task _polyEvaluateUnchecked(coefficients, x) {
+    result = coefficients[0]
+    repeat i = 1 to len(coefficients) - 1 {
+        result = result * x + coefficients[i]
+    }
+    give result
+}
+
+export task polyEvaluate(coefficients, x) {
+    _polynomialCoefficients(coefficients, "polyEvaluate()")
+    when (typeOf(x) != "integer" and typeOf(x) != "float") or not isFinite(x) {
+        throw MathArgumentError("polyEvaluate(): x must be a finite number")
+    }
+    give _polyEvaluateUnchecked(coefficients, x)
+}
+
+export task polyDerivative(coefficients) {
+    _polynomialCoefficients(coefficients, "polyDerivative()")
+    degree = len(coefficients) - 1
+    when degree == 0 { give [0] }
+    result = []
+    repeat i = 0 to degree - 1 {
+        push(result, coefficients[i] * (degree - i))
+    }
+    give result
+}
+
+export task polyIntegral(coefficients, constant = 0) {
+    _polynomialCoefficients(coefficients, "polyIntegral()")
+    when (typeOf(constant) != "integer" and typeOf(constant) != "float") or not isFinite(constant) {
+        throw MathArgumentError("polyIntegral(): constant must be a finite number")
+    }
+    degree = len(coefficients)
+    result = []
+    repeat i = 0 to degree - 1 {
+        push(result, coefficients[i] / (degree - i))
+    }
+    push(result, constant)
+    give result
+}
+
+export task polyAdd(left, right) {
+    _polynomialCoefficients(left, "polyAdd(): left")
+    _polynomialCoefficients(right, "polyAdd(): right")
+    size = max(len(left), len(right))
+    leftOffset = size - len(left)
+    rightOffset = size - len(right)
+    result = []
+    repeat i = 0 to size - 1 {
+        value = 0
+        when i >= leftOffset { value = value + left[i - leftOffset] }
+        when i >= rightOffset { value = value + right[i - rightOffset] }
+        push(result, value)
+    }
+    give result
+}
+
+export task polyMultiply(left, right) {
+    _polynomialCoefficients(left, "polyMultiply(): left")
+    _polynomialCoefficients(right, "polyMultiply(): right")
+    size = len(left) + len(right) - 1
+    result = []
+    repeat i = 0 to size - 1 { push(result, 0) }
+    repeat leftIndex = 0 to len(left) - 1 {
+        repeat rightIndex = 0 to len(right) - 1 {
+            result[leftIndex + rightIndex] = result[leftIndex + rightIndex] + left[leftIndex] * right[rightIndex]
+        }
+    }
+    give result
+}
+
+export task polyRoot(coefficients, lowerBound, upperBound, tolerance = 0.0000000001, maxIterations = 100) {
+    _polynomialCoefficients(coefficients, "polyRoot()")
+    give bisectRoot(|x| { give _polyEvaluateUnchecked(coefficients, x) }, lowerBound, upperBound, tolerance, maxIterations)
+}

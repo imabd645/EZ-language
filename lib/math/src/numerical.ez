@@ -1,0 +1,128 @@
+use "errors.ez"
+use "core.ez"
+
+task _requireNumericalFunction(fn, name) {
+    when typeOf(fn) != "function" {
+        throw MathArgumentError(name + " must be a function")
+    }
+}
+
+task _requireNumericalValue(value, name) {
+    when typeOf(value) != "integer" and typeOf(value) != "float" {
+        throw MathArgumentError(name + " must return a number")
+    }
+    when not isFinite(value) {
+        throw MathDomainError(name + " must return a finite number")
+    }
+}
+
+export task derivative(fn, x, h = 0.000001) {
+    _requireNumericalFunction(fn, "derivative(): fn")
+    _requireNumericalValue(x, "derivative(): x")
+    _requireNumericalValue(h, "derivative(): h")
+    when h <= 0 { throw MathDomainError("derivative(): h must be positive") }
+    left = fn(x - h)
+    right = fn(x + h)
+    _requireNumericalValue(left, "derivative(): fn(x - h)")
+    _requireNumericalValue(right, "derivative(): fn(x + h)")
+    give (right - left) / (2 * h)
+}
+
+export task integrateSimpson(fn, lowerBound, upperBound, intervals = 1000) {
+    _requireNumericalFunction(fn, "integrateSimpson(): fn")
+    _requireNumericalValue(lowerBound, "integrateSimpson(): lower")
+    _requireNumericalValue(upperBound, "integrateSimpson(): upper")
+    when typeOf(intervals) != "integer" or intervals < 2 or intervals % 2 != 0 {
+        throw MathDomainError("integrateSimpson(): intervals must be a positive even integer")
+    }
+    when lowerBound == upperBound { give 0 }
+    direction = 1
+    when lowerBound > upperBound {
+        temp = lowerBound
+        lowerBound = upperBound
+        upperBound = temp
+        direction = -1
+    }
+    width = (upperBound - lowerBound) / intervals
+    first = fn(lowerBound)
+    last = fn(upperBound)
+    _requireNumericalValue(first, "integrateSimpson(): fn(lower)")
+    _requireNumericalValue(last, "integrateSimpson(): fn(upper)")
+    total = first + last
+    repeat i = 1 to intervals - 1 {
+        value = fn(lowerBound + i * width)
+        _requireNumericalValue(value, "integrateSimpson(): fn(x)")
+        when i % 2 == 0 { total = total + 2 * value } other { total = total + 4 * value }
+    }
+    give direction * total * width / 3
+}
+
+export task bisectRoot(fn, lowerBound, upperBound, tolerance = 0.0000000001, maxIterations = 100) {
+    _requireNumericalFunction(fn, "bisectRoot(): fn")
+    _requireNumericalValue(lowerBound, "bisectRoot(): lower")
+    _requireNumericalValue(upperBound, "bisectRoot(): upper")
+    _requireNumericalValue(tolerance, "bisectRoot(): tolerance")
+    when lowerBound >= upperBound { throw MathDomainError("bisectRoot(): lower must be less than upper") }
+    when tolerance <= 0 { throw MathDomainError("bisectRoot(): tolerance must be positive") }
+    when typeOf(maxIterations) != "integer" or maxIterations < 1 {
+        throw MathDomainError("bisectRoot(): maxIterations must be a positive integer")
+    }
+    leftValue = fn(lowerBound)
+    rightValue = fn(upperBound)
+    _requireNumericalValue(leftValue, "bisectRoot(): fn(lower)")
+    _requireNumericalValue(rightValue, "bisectRoot(): fn(upper)")
+    when leftValue == 0 { give lowerBound }
+    when rightValue == 0 { give upperBound }
+    when (leftValue < 0 and rightValue < 0) or (leftValue > 0 and rightValue > 0) {
+        throw MathDomainError("bisectRoot(): interval must bracket a root")
+    }
+    repeat iteration = 1 to maxIterations {
+        width = upperBound - lowerBound
+        midpoint = 0
+        when isFinite(width) { midpoint = lowerBound + width / 2 }
+        other { midpoint = lowerBound / 2 + upperBound / 2 }
+        midpointValue = fn(midpoint)
+        _requireNumericalValue(midpointValue, "bisectRoot(): fn(midpoint)")
+        halfWidth = abs(upperBound / 2 - lowerBound / 2)
+        when abs(midpointValue) <= tolerance or halfWidth <= tolerance {
+            give midpoint
+        }
+        when (leftValue < 0 and midpointValue > 0) or (leftValue > 0 and midpointValue < 0) {
+            upperBound = midpoint
+        } other {
+            lowerBound = midpoint
+            leftValue = midpointValue
+        }
+    }
+    throw MathRangeError("bisectRoot(): did not converge within maxIterations")
+}
+
+export task newtonRoot(fn, derivativeFn, initial, tolerance = 0.0000000001, maxIterations = 100) {
+    _requireNumericalFunction(fn, "newtonRoot(): fn")
+    _requireNumericalFunction(derivativeFn, "newtonRoot(): derivativeFn")
+    _requireNumericalValue(initial, "newtonRoot(): initial")
+    _requireNumericalValue(tolerance, "newtonRoot(): tolerance")
+    when tolerance <= 0 { throw MathDomainError("newtonRoot(): tolerance must be positive") }
+    when typeOf(maxIterations) != "integer" or maxIterations < 1 {
+        throw MathDomainError("newtonRoot(): maxIterations must be a positive integer")
+    }
+    x = initial
+    repeat iteration = 1 to maxIterations {
+        value = fn(x)
+        slope = derivativeFn(x)
+        _requireNumericalValue(value, "newtonRoot(): fn(x)")
+        _requireNumericalValue(slope, "newtonRoot(): derivativeFn(x)")
+        when abs(value) <= tolerance { give x }
+        when slope == 0 { throw MathDomainError("newtonRoot(): derivative is zero") }
+        next = x - value / slope
+        when not isFinite(next) { throw MathRangeError("newtonRoot(): iteration left the finite range") }
+        when abs(next - x) <= tolerance {
+            nextValue = fn(next)
+            _requireNumericalValue(nextValue, "newtonRoot(): fn(next)")
+            when abs(nextValue) <= tolerance { give next }
+            throw MathRangeError("newtonRoot(): iteration stalled before reaching the requested tolerance")
+        }
+        x = next
+    }
+    throw MathRangeError("newtonRoot(): did not converge within maxIterations")
+}

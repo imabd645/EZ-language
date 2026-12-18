@@ -1,0 +1,35 @@
+export model MathError extends Exception {
+    init(message, kind = "MathError") {
+        super(message)
+        self.message = message
+        self.kind = kind
+    }
+
+    task toString() { give self.kind + ": " + self.message }
+}
+
+export model MathArgumentError extends MathError {
+    init(message) { super(message, "MathArgumentError") }
+}
+
+export model MathDomainError extends MathError {
+    init(message) { super(message, "MathDomainError") }
+}
+
+export model MathRangeError extends MathError {
+    init(message) { super(message, "MathRangeError") }
+}
+
+export model MathOverflowError extends MathRangeError {
+    init(message) {
+        super(message)
+        self.kind = "MathOverflowError"
+    }
+}
+
+export model MathSingularError extends MathDomainError {
+    init(message) {
+        super(message)
+        self.kind = "MathSingularError"
+    }
+}

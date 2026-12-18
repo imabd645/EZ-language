@@ -1,0 +1,459 @@
+use "errors.ez"
+use "core.ez"
+
+task _modeKey(value) {
+    kind = typeOf(value)
+    when kind == "integer" or kind == "float" { give "number:" + str(value) }
+    when kind == "string" { give "string:" + value }
+    when kind == "bool" { give "bool:" + str(value) }
+    when kind == "nil" { give "nil" }
+    give nil
+}
+
+task _modeCountKey(value, uniqueValues) {
+    key = _modeKey(value)
+    when key != nil { give key }
+    give "container:" + str(indexOf(uniqueValues, value))
+}
+
+task _percentileFromSorted(sortedData, percent, method = "linear") {
+    position = percent * (len(sortedData) - 1) / 100.0
+    when method == "nearestRank" {
+        index = ceil(percent * len(sortedData) / 100) - 1
+        when index < 0 { index = 0 }
+        give sortedData[index]
+    }
+    lowerIndex = floor(position)
+    upperIndex = ceil(position)
+    when method == "lower" { give sortedData[lowerIndex] }
+    when method == "higher" { give sortedData[upperIndex] }
+    when method == "midpoint" { give (sortedData[lowerIndex] + sortedData[upperIndex]) / 2.0 }
+    when method != "linear" {
+        throw MathArgumentError("Statistics.percentile(): unsupported method")
+    }
+    when lowerIndex == upperIndex { give sortedData[lowerIndex] }
+    fraction = position - lowerIndex
+    give sortedData[lowerIndex] + (sortedData[upperIndex] - sortedData[lowerIndex]) * fraction
+}
+
+export model Statistics {
+    init(data) {
+        when typeOf(data) != "array" {
+            throw MathArgumentError("Statistics(): data must be an array")
+        }
+        self.data = []
+        get value in data { push(self.data, value) }
+    }
+
+    task count() { give len(self.data) }
+    task _requireNumericData() {
+        get value in self.data {
+            when typeOf(value) != "integer" and typeOf(value) != "float" {
+                throw MathArgumentError("Statistics: measurements must be numbers")
+            }
+            when not isFinite(value) {
+                throw MathDomainError("Statistics: measurements must be finite")
+            }
+        }
+    }
+
+    task sum() {
+        total = 0
+        get value in self.data {
+            when typeOf(value) != "integer" and typeOf(value) != "float" {
+                throw MathArgumentError("Statistics: measurements must be numbers")
+            }
+            when not isFinite(value) {
+                throw MathDomainError("Statistics: measurements must be finite")
+            }
+            total = total + value
+        }
+        give total
+    }
+
+    task mean() {
+        when self.count() == 0 {
+            throw MathDomainError("Statistics.mean(): data must not be empty")
+        }
+        give self.sum() / self.count()
+    }
+
+    task _extremes() {
+        when self.count() == 0 {
+            throw MathDomainError("Statistics: data must not be empty")
+        }
+        first = self.data[0]
+        when typeOf(first) != "integer" and typeOf(first) != "float" {
+            throw MathArgumentError("Statistics: measurements must be numbers")
+        }
+        when not isFinite(first) {
+            throw MathDomainError("Statistics: measurements must be finite")
+        }
+        low = first
+        high = first
+        get value in self.data {
+            when typeOf(value) != "integer" and typeOf(value) != "float" {
+                throw MathArgumentError("Statistics: measurements must be numbers")
+            }
+            when not isFinite(value) {
+                throw MathDomainError("Statistics: measurements must be finite")
+            }
+            when value < low { low = value }
+            when value > high { high = value }
+        }
+        give { "min": low, "max": high }
+    }
+
+    task min() { give self._extremes()["min"] }
+    task max() { give self._extremes()["max"] }
+    task range() {
+        bounds = self._extremes()
+        give bounds["max"] - bounds["min"]
+    }
+
+    task _sorted() {
+        self._requireNumericData()
+        give sort(self.data)
+    }
+
+    task median() {
+        when self.count() == 0 {
+            throw MathDomainError("Statistics.median(): data must not be empty")
+        }
+        sortedData = self._sorted()
+        give _percentileFromSorted(sortedData, 50)
+    }
+
+    task mode() {
+        when self.count() == 0 { give nil }
+        uniqueValues = unique(self.data)
+        counts = {}
+        get value in self.data {
+            key = _modeCountKey(value, uniqueValues)
+            when not has_key(counts, key) { counts[key] = 0 }
+            counts[key] = counts[key] + 1
+        }
+        best = nil
+        bestCount = 0
+        get value in uniqueValues {
+            key = _modeCountKey(value, uniqueValues)
+            when counts[key] > bestCount {
+                best = value
+                bestCount = counts[key]
+            }
+        }
+        give best
+    }
+
+    task _variance(sampleFlag) {
+        count = 0
+        center = 0.0
+        sumSquares = 0.0
+        get value in self.data {
+            when typeOf(value) != "integer" and typeOf(value) != "float" {
+                throw MathArgumentError("Statistics: measurements must be numbers")
+            }
+            when not isFinite(value) {
+                throw MathDomainError("Statistics: measurements must be finite")
+            }
+            count = count + 1
+            delta = value - center
+            center = center + delta / count
+            sumSquares = sumSquares + delta * (value - center)
+        }
+        when count == 0 {
+            throw MathDomainError("Statistics.variance(): data must not be empty")
+        }
+        when sampleFlag and count < 2 {
+            throw MathDomainError("Statistics.sampleVariance(): at least two measurements are required")
+        }
+        divisor = count
+        when sampleFlag { divisor = count - 1 }
+        give sumSquares / divisor
+    }
+    task variance() { give self._variance(false) }
+    task sampleVariance() { give self._variance(true) }
+    task stddev() { give sqrt(self.variance()) }
+    task sampleStddev() { give sqrt(self.sampleVariance()) }
+    task sem() { give self.stddev() / sqrt(self.count()) }
+
+    task _covariance(peer, sampleFlag) {
+        when typeOf(peer) != "instance" or self.count() != peer.count() {
+            throw MathArgumentError("Statistics.covariance(): datasets must have equal length")
+        }
+        when self.count() == 0 {
+            throw MathDomainError("Statistics.covariance(): data must not be empty")
+        }
+        when sampleFlag and self.count() < 2 {
+            throw MathDomainError("Statistics.sampleCovariance(): at least two paired measurements are required")
+        }
+        count = 0
+        leftMean = 0.0
+        rightMean = 0.0
+        coMoment = 0.0
+        repeat i = 0 to self.count() - 1 {
+            leftValue = self.data[i]
+            rightValue = peer.data[i]
+            when (typeOf(leftValue) != "integer" and typeOf(leftValue) != "float") or (typeOf(rightValue) != "integer" and typeOf(rightValue) != "float") {
+                throw MathArgumentError("Statistics.covariance(): measurements must be numbers")
+            }
+            when not isFinite(leftValue) or not isFinite(rightValue) {
+                throw MathDomainError("Statistics.covariance(): measurements must be finite")
+            }
+            count = count + 1
+            leftDelta = leftValue - leftMean
+            rightDelta = rightValue - rightMean
+            leftMean = leftMean + leftDelta / count
+            rightMean = rightMean + rightDelta / count
+            coMoment = coMoment + leftDelta * (rightValue - rightMean)
+        }
+        divisor = count
+        when sampleFlag { divisor = count - 1 }
+        give coMoment / divisor
+    }
+
+    task covariance(peer) { give self._covariance(peer, false) }
+    task sampleCovariance(peer) { give self._covariance(peer, true) }
+
+    task correlation(peer) {
+        divisor = self.stddev() * peer.stddev()
+        when divisor == 0 { give 0 }
+        give self.covariance(peer) / divisor
+    }
+
+    task weightedMean(weights) {
+        when typeOf(weights) != "array" or len(weights) != self.count() {
+            throw MathArgumentError("Statistics.weightedMean(): weights must match the dataset length")
+        }
+        when self.count() == 0 {
+            throw MathDomainError("Statistics.weightedMean(): data must not be empty")
+        }
+        weightedTotal = 0.0
+        weightTotal = 0.0
+        repeat i = 0 to self.count() - 1 {
+            value = self.data[i]
+            weight = weights[i]
+            when (typeOf(value) != "integer" and typeOf(value) != "float") or (typeOf(weight) != "integer" and typeOf(weight) != "float") {
+                throw MathArgumentError("Statistics.weightedMean(): values and weights must be numbers")
+            }
+            when not isFinite(value) or not isFinite(weight) {
+                throw MathDomainError("Statistics.weightedMean(): values and weights must be finite")
+            }
+            when weight < 0 {
+                throw MathDomainError("Statistics.weightedMean(): weights must be non-negative")
+            }
+            weightedTotal = weightedTotal + value * weight
+            weightTotal = weightTotal + weight
+        }
+        when weightTotal == 0 {
+            throw MathDomainError("Statistics.weightedMean(): total weight must be positive")
+        }
+        give weightedTotal / weightTotal
+    }
+
+    task weightedVariance(weights) {
+        when typeOf(weights) != "array" or len(weights) != self.count() {
+            throw MathArgumentError("Statistics.weightedVariance(): weights must match the dataset length")
+        }
+        when self.count() == 0 {
+            throw MathDomainError("Statistics.weightedVariance(): data must not be empty")
+        }
+        weightTotal = 0.0
+        center = 0.0
+        sumSquares = 0.0
+        repeat i = 0 to self.count() - 1 {
+            value = self.data[i]
+            weight = weights[i]
+            when (typeOf(value) != "integer" and typeOf(value) != "float") or (typeOf(weight) != "integer" and typeOf(weight) != "float") {
+                throw MathArgumentError("Statistics.weightedVariance(): values and weights must be numbers")
+            }
+            when not isFinite(value) or not isFinite(weight) {
+                throw MathDomainError("Statistics.weightedVariance(): values and weights must be finite")
+            }
+            when weight < 0 {
+                throw MathDomainError("Statistics.weightedVariance(): weights must be non-negative")
+            }
+            when weight > 0 {
+                newWeightTotal = weightTotal + weight
+                delta = value - center
+                center = center + delta * weight / newWeightTotal
+                sumSquares = sumSquares + weight * delta * (value - center)
+                weightTotal = newWeightTotal
+            }
+        }
+        when weightTotal == 0 {
+            throw MathDomainError("Statistics.weightedVariance(): total weight must be positive")
+        }
+        give sumSquares / weightTotal
+    }
+
+    task weightedStddev(weights) { give sqrt(self.weightedVariance(weights)) }
+
+    task percentile(percent, method = "linear") {
+        when not isFinite(percent) or percent < 0 or percent > 100 {
+            throw MathDomainError("Statistics.percentile(): percent must be finite and in [0, 100]")
+        }
+        when self.count() == 0 {
+            throw MathDomainError("Statistics.percentile(): data must not be empty")
+        }
+        when typeOf(method) != "string" {
+            throw MathArgumentError("Statistics.percentile(): method must be a string")
+        }
+        sortedData = self._sorted()
+        give _percentileFromSorted(sortedData, percent, method)
+    }
+
+    task medianAbsoluteDeviation() {
+        when self.count() == 0 {
+            throw MathDomainError("Statistics.medianAbsoluteDeviation(): data must not be empty")
+        }
+        sortedData = self._sorted()
+        center = _percentileFromSorted(sortedData, 50)
+        deviations = []
+        get value in self.data { push(deviations, abs(value - center)) }
+        give _percentileFromSorted(sort(deviations), 50)
+    }
+
+    task quartiles(method = "linear") {
+        when self.count() == 0 {
+            throw MathDomainError("Statistics.quartiles(): data must not be empty")
+        }
+        when typeOf(method) != "string" {
+            throw MathArgumentError("Statistics.quartiles(): method must be a string")
+        }
+        sortedData = self._sorted()
+        q1 = _percentileFromSorted(sortedData, 25, method)
+        q2 = _percentileFromSorted(sortedData, 50, method)
+        q3 = _percentileFromSorted(sortedData, 75, method)
+        give { "q1": q1, "q2": q2, "q3": q3, "iqr": q3 - q1 }
+    }
+    task summary() {
+        when self.count() == 0 {
+            throw MathDomainError("Statistics.summary(): data must not be empty")
+        }
+        count = 0
+        total = 0
+        center = 0.0
+        sumSquares = 0.0
+        low = nil
+        high = nil
+        get value in self.data {
+            when typeOf(value) != "integer" and typeOf(value) != "float" {
+                throw MathArgumentError("Statistics: measurements must be numbers")
+            }
+            when not isFinite(value) {
+                throw MathDomainError("Statistics: measurements must be finite")
+            }
+            count = count + 1
+            total = total + value
+            when count == 1 { low = value  high = value }
+            when value < low { low = value }
+            when value > high { high = value }
+            delta = value - center
+            center = center + delta / count
+            sumSquares = sumSquares + delta * (value - center)
+        }
+        sortedData = sort(self.data)
+        give {
+            "count": count,
+            "sum": total,
+            "mean": center,
+            "median": _percentileFromSorted(sortedData, 50),
+            "mode": self.mode(),
+            "min": low,
+            "max": high,
+            "range": high - low,
+            "variance": sumSquares / count,
+            "stddev": sqrt(sumSquares / count)
+        }
+    }
+}
+
+export model OnlineStatistics {
+    init() {
+        self.n = 0
+        self.total = 0.0
+        self.center = 0.0
+        self.sumSquares = 0.0
+        self.low = nil
+        self.high = nil
+    }
+
+    task count() { give self.n }
+
+    task add(value) {
+        when typeOf(value) != "integer" and typeOf(value) != "float" {
+            throw MathArgumentError("OnlineStatistics.add(): value must be a number")
+        }
+        when not isFinite(value) {
+            throw MathDomainError("OnlineStatistics.add(): value must be finite")
+        }
+        self.n = self.n + 1
+        self.total = self.total + value
+        when self.n == 1 { self.low = value  self.high = value }
+        when value < self.low { self.low = value }
+        when value > self.high { self.high = value }
+        delta = value - self.center
+        self.center = self.center + delta / self.n
+        self.sumSquares = self.sumSquares + delta * (value - self.center)
+        give self
+    }
+
+    task merge(peer) {
+        when typeOf(peer) != "instance" or peer.count() == nil {
+            throw MathArgumentError("OnlineStatistics.merge(): expected an OnlineStatistics instance")
+        }
+        when peer.count() == 0 { give self }
+        when self.n == 0 {
+            self.n = peer.n
+            self.total = peer.total
+            self.center = peer.center
+            self.sumSquares = peer.sumSquares
+            self.low = peer.low
+            self.high = peer.high
+            give self
+        }
+        combinedCount = self.n + peer.n
+        delta = peer.center - self.center
+        self.sumSquares = self.sumSquares + peer.sumSquares + delta * delta * self.n * peer.n / combinedCount
+        self.center = self.center + delta * peer.n / combinedCount
+        self.total = self.total + peer.total
+        self.n = combinedCount
+        when peer.low < self.low { self.low = peer.low }
+        when peer.high > self.high { self.high = peer.high }
+        give self
+    }
+
+    task mean() {
+        when self.n == 0 { throw MathDomainError("OnlineStatistics.mean(): no observations") }
+        give self.center
+    }
+
+    task variance() {
+        when self.n == 0 { throw MathDomainError("OnlineStatistics.variance(): no observations") }
+        give self.sumSquares / self.n
+    }
+
+    task sampleVariance() {
+        when self.n < 2 { throw MathDomainError("OnlineStatistics.sampleVariance(): at least two observations are required") }
+        give self.sumSquares / (self.n - 1)
+    }
+
+    task stddev() { give sqrt(self.variance()) }
+    task sampleStddev() { give sqrt(self.sampleVariance()) }
+
+    task summary() {
+        when self.n == 0 { throw MathDomainError("OnlineStatistics.summary(): no observations") }
+        give {
+            "count": self.n,
+            "sum": self.total,
+            "mean": self.center,
+            "min": self.low,
+            "max": self.high,
+            "variance": self.sumSquares / self.n,
+            "stddev": sqrt(self.sumSquares / self.n)
+        }
+    }
+}
+
+export task stats(data) { give Statistics(data) }

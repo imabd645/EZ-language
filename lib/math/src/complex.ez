@@ -1,0 +1,90 @@
+use "errors.ez"
+use "core.ez"
+use "trigonometry.ez"
+
+task _complexParts(value) {
+    when typeOf(value) == "integer" or typeOf(value) == "float" {
+        give { "real": value, "imag": 0 }
+    }
+    when typeOf(value) != "instance" {
+        throw MathArgumentError("Complex operation expects a number or Complex value")
+    }
+    give { "real": value.real, "imag": value.imag }
+}
+
+export model Complex {
+    init(real, imag = 0) {
+        when (typeOf(real) != "integer" and typeOf(real) != "float") or (typeOf(imag) != "integer" and typeOf(imag) != "float") {
+            throw MathArgumentError("Complex(): real and imaginary parts must be numbers")
+        }
+        when not isFinite(real) or not isFinite(imag) {
+            throw MathDomainError("Complex(): parts must be finite")
+        }
+        self.real = real
+        self.imag = imag
+    }
+
+    task add(operand) {
+        parts = _complexParts(operand)
+        give Complex(self.real + parts["real"], self.imag + parts["imag"])
+    }
+
+    task sub(operand) {
+        parts = _complexParts(operand)
+        give Complex(self.real - parts["real"], self.imag - parts["imag"])
+    }
+
+    task mul(operand) {
+        parts = _complexParts(operand)
+        give Complex(self.real * parts["real"] - self.imag * parts["imag"], self.real * parts["imag"] + self.imag * parts["real"])
+    }
+
+    task div(operand) {
+        parts = _complexParts(operand)
+        c = parts["real"]
+        d = parts["imag"]
+        when c == 0 and d == 0 { throw MathDomainError("Complex.div(): division by zero") }
+        numeratorScale = max(abs(self.real), abs(self.imag))
+        when numeratorScale == 0 { give Complex(0, 0) }
+        denominatorScale = max(abs(c), abs(d))
+        normalizedReal = self.real / numeratorScale
+        normalizedImag = self.imag / numeratorScale
+        normalizedC = c / denominatorScale
+        normalizedD = d / denominatorScale
+        scale = numeratorScale / denominatorScale
+        denominator = normalizedC * normalizedC + normalizedD * normalizedD
+        give Complex(scale * (normalizedReal * normalizedC + normalizedImag * normalizedD) / denominator, scale * (normalizedImag * normalizedC - normalizedReal * normalizedD) / denominator)
+    }
+
+    task magnitude() { give _mathHypot2(self.real, self.imag) }
+    task argument() { give atan2(self.imag, self.real) }
+    task conjugate() { give Complex(self.real, -self.imag) }
+    task exp() { scale = exp(self.real)  give Complex(scale * cos(self.imag), scale * sin(self.imag)) }
+
+    task log() {
+        scale = max(abs(self.real), abs(self.imag))
+        when scale == 0 { throw MathDomainError("Complex.log(): logarithm of zero is undefined") }
+        normalizedReal = self.real / scale
+        normalizedImag = self.imag / scale
+        logMagnitude = ln(scale) + 0.5 * ln(normalizedReal * normalizedReal + normalizedImag * normalizedImag)
+        give Complex(logMagnitude, self.argument())
+    }
+
+    task pow(exponent) {
+        when (typeOf(exponent) != "integer" and typeOf(exponent) != "float") or not isFinite(exponent) {
+            throw MathArgumentError("Complex.pow(): exponent must be a finite real number")
+        }
+        when self.real == 0 and self.imag == 0 and exponent <= 0 {
+            throw MathDomainError("Complex.pow(): zero cannot be raised to a non-positive power")
+        }
+        when self.real == 0 and self.imag == 0 { give Complex(0, 0) }
+        magnitude = pow(self.magnitude(), exponent)
+        angle = self.argument() * exponent
+        give Complex(magnitude * cos(angle), magnitude * sin(angle))
+    }
+
+    task sin() { give Complex(sin(self.real) * cosh(self.imag), cos(self.real) * sinh(self.imag)) }
+    task cos() { give Complex(cos(self.real) * cosh(self.imag), -sin(self.real) * sinh(self.imag)) }
+}
+
+export task complex(real, imag = 0) { give Complex(real, imag) }

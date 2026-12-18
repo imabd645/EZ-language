@@ -1,0 +1,16 @@
+use "math"
+
+benchmarkSize = 10000
+benchmarkData = []
+repeat i = 0 to benchmarkSize - 1 {
+    push(benchmarkData, (i * 37) % benchmarkSize)
+}
+
+startedAt = clock()
+result = Statistics(benchmarkData).summary()
+elapsedMilliseconds = clock() - startedAt
+
+when result["count"] != benchmarkSize or result["mode"] == nil {
+    throw MathError("math benchmark produced an invalid summary")
+}
+out "Statistics.summary over " + str(benchmarkSize) + " values: " + str(elapsedMilliseconds) + " ms"

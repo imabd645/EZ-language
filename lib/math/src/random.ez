@@ -1,0 +1,109 @@
+use "errors.ez"
+use "constants.ez"
+use "trigonometry.ez"
+
+# Deterministic Park-Miller generator for simulations and tests. It is not cryptographic.
+__RANDOM_MODULUS = 2147483647
+__RANDOM_STATE_COUNT = 2147483646
+__MAX_SIGNED_INTEGER = 9223372036854775807
+__MIN_SIGNED_INTEGER = -9223372036854775807 - 1
+__MAX_SAFE_FLOAT_INTEGER = 9007199254740991
+__randSeed = abs(floor(clock() * 1000000)) % __RANDOM_MODULUS
+when __randSeed == 0 { __randSeed = 1 }
+
+task _requireFiniteNumber(value, name) {
+    when typeOf(value) != "integer" and typeOf(value) != "float" {
+        throw MathArgumentError(name + " must be a number")
+    }
+    when not isFinite(value) {
+        throw MathDomainError(name + " must be finite")
+    }
+}
+
+task _requireInteger(value, name) {
+    _requireFiniteNumber(value, name)
+    when floor(value) != value {
+        throw MathDomainError(name + " must be an integer")
+    }
+    when value < __MIN_SIGNED_INTEGER or value > __MAX_SIGNED_INTEGER {
+        throw MathRangeError(name + " is outside the signed integer range")
+    }
+    when typeOf(value) == "float" and abs(value) > __MAX_SAFE_FLOAT_INTEGER {
+        throw MathRangeError(name + " is too large to represent exactly as a float integer")
+    }
+}
+
+export task seedRand(seed) {
+    _requireInteger(seed, "seedRand(): seed")
+    __randSeed = seed % __RANDOM_MODULUS
+    when __randSeed < 0 { __randSeed = -__randSeed }
+    when __randSeed == 0 { __randSeed = 1 }
+}
+
+export task _nextRandom() {
+    high = floor(__randSeed / 127773)
+    low = __randSeed % 127773
+    next = 16807 * low - 2836 * high
+    when next <= 0 { next = next + __RANDOM_MODULUS }
+    __randSeed = next
+    give __randSeed
+}
+
+export task randInt(minValue, maxValue) {
+    _requireInteger(minValue, "randInt(): minValue")
+    _requireInteger(maxValue, "randInt(): maxValue")
+    when minValue > maxValue {
+        throw MathDomainError("randInt(): minValue must not exceed maxValue")
+    }
+    when minValue < 0 {
+        when maxValue > minValue + __RANDOM_STATE_COUNT - 1 {
+            throw MathRangeError("randInt(): interval is too wide for this generator")
+        }
+    } other {
+        when maxValue - minValue > __RANDOM_STATE_COUNT - 1 {
+            throw MathRangeError("randInt(): interval is too wide for this generator")
+        }
+    }
+    span = maxValue - minValue + 1
+    limit = floor(__RANDOM_STATE_COUNT / span) * span
+    sample = _nextRandom() - 1
+    while sample >= limit { sample = _nextRandom() - 1 }
+    give minValue + sample % span
+}
+
+export task randFloat(minValue, maxValue) {
+    _requireFiniteNumber(minValue, "randFloat(): minValue")
+    _requireFiniteNumber(maxValue, "randFloat(): maxValue")
+    when minValue > maxValue {
+        throw MathDomainError("randFloat(): minValue must not exceed maxValue")
+    }
+    when minValue == maxValue { give minValue }
+    fraction = _nextRandom() / __RANDOM_MODULUS
+    give minValue * (1 - fraction) + maxValue * fraction
+}
+
+export task randBool() { give randInt(0, 1) == 1 }
+
+export task randChoice(choiceItems) {
+    when typeOf(choiceItems) != "array" {
+        throw MathArgumentError("randChoice(): values must be an array")
+    }
+    when len(choiceItems) == 0 {
+        throw MathDomainError("randChoice(): values must not be empty")
+    }
+    give choiceItems[randInt(0, len(choiceItems) - 1)]
+}
+
+export task randNormal(mean, stddev) {
+    _requireFiniteNumber(mean, "randNormal(): mean")
+    _requireFiniteNumber(stddev, "randNormal(): stddev")
+    when stddev < 0 {
+        throw MathDomainError("randNormal(): stddev must be non-negative")
+    }
+    when stddev == 0 { give mean }
+    # The generator may produce zero; resample so ln() remains defined.
+    u1 = 0
+    while u1 == 0 { u1 = randFloat(0, 1) }
+    u2 = randFloat(0, 1)
+    give mean + stddev * sqrt(-2 * ln(u1)) * cos(TAU * u2)
+}

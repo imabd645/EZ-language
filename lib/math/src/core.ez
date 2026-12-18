@@ -1,0 +1,184 @@
+use "errors.ez"
+use "constants.ez"
+
+MAX_SIGNED_INTEGER = 9223372036854775807
+MIN_SIGNED_INTEGER = -9223372036854775807 - 1
+MAX_SAFE_FLOAT_INTEGER = 9007199254740991
+
+export task degToRad(degrees) { give degrees * PI / 180.0 }
+export task radToDeg(radians) { give radians * 180.0 / PI }
+export task degToGrad(degrees) { give degrees * 10.0 / 9.0 }
+export task gradToDeg(grads) { give grads * 9.0 / 10.0 }
+export task radToGrad(radians) { give radToDeg(radians) * 10.0 / 9.0 }
+export task gradToRad(grads) { give degToRad(gradToDeg(grads)) }
+
+# Round halves away from zero, matching the previous math package contract.
+export task round(value) {
+    when value >= 0 { give floor(value + 0.5) }
+    give ceil(value - 0.5)
+}
+
+export task trunc(value) {
+    when value >= 0 { give floor(value) }
+    give ceil(value)
+}
+
+export task sign(value) {
+    when value > 0 { give 1 }
+    when value < 0 { give -1 }
+    give 0
+}
+
+export task frac(value) { give value - trunc(value) }
+
+export task clamp(value, minValue, maxValue) {
+    when minValue > maxValue { throw MathDomainError("clamp(): minValue must not exceed maxValue") }
+    when value < minValue { give minValue }
+    when value > maxValue { give maxValue }
+    give value
+}
+
+export task nearlyEqual(a, b, epsilon = EPSILON) {
+    when not isFinite(a) or not isFinite(b) or not isFinite(epsilon) {
+        throw MathArgumentError("nearlyEqual(): values and epsilon must be finite numbers")
+    }
+    when epsilon < 0 { throw MathDomainError("nearlyEqual(): epsilon must be non-negative") }
+    give abs(a - b) <= epsilon
+}
+
+export task isNaN(value) { give value != value }
+export task isFinite(value) {
+    when typeOf(value) != "integer" and typeOf(value) != "float" { give false }
+    give value == value and value - value == 0
+}
+
+export task _mathHypot2(x, y) {
+    when not isFinite(x) or not isFinite(y) { give sqrt(x * x + y * y) }
+    ax = abs(x)
+    ay = abs(y)
+    scale = max(ax, ay)
+    when scale == 0 { give 0 }
+    sx = ax / scale
+    sy = ay / scale
+    give scale * sqrt(sx * sx + sy * sy)
+}
+
+export task _mathHypot3(x, y, z) {
+    when not isFinite(x) or not isFinite(y) or not isFinite(z) {
+        give sqrt(x * x + y * y + z * z)
+    }
+    ax = abs(x)
+    ay = abs(y)
+    az = abs(z)
+    scale = max(max(ax, ay), az)
+    when scale == 0 { give 0 }
+    sx = ax / scale
+    sy = ay / scale
+    sz = az / scale
+    give scale * sqrt(sx * sx + sy * sy + sz * sz)
+}
+
+export task sum(items) {
+    total = 0
+    get value in items { total = total + value }
+    give total
+}
+
+export task product(items) {
+    total = 1
+    get value in items { total = total * value }
+    give total
+}
+
+# Accepts either form.
+#
+# Defining a task called `min` takes over that name for the whole process, so
+# `use "math"` used to break the builtin min(a, b) for every later caller --
+# it would be handed two numbers and try to take len() of the first. Handling
+# both shapes keeps this package's list form and leaves the builtin's pairwise
+# form working.
+export task min(items, second = nil) {
+    when second != nil { give minPair(items, second) }
+    when typeOf(items) != "array" { give items }
+    when len(items) == 0 { throw MathDomainError("min(): values must not be empty") }
+    result = items[0]
+    get value in items { when value < result { result = value } }
+    give result
+}
+
+task minPair(a, b) {
+    when a < b { give a }
+    give b
+}
+
+# Both forms, for the same reason as min above.
+export task max(items, second = nil) {
+    when second != nil { give maxPair(items, second) }
+    when typeOf(items) != "array" { give items }
+    when len(items) == 0 { throw MathDomainError("max(): values must not be empty") }
+    result = items[0]
+    get value in items { when value > result { result = value } }
+    give result
+}
+
+task maxPair(a, b) {
+    when a > b { give a }
+    give b
+}
+
+export task minMax(items) {
+    when len(items) == 0 { throw MathDomainError("minMax(): values must not be empty") }
+    give { "min": min(items), "max": max(items) }
+}
+
+export task average(items) {
+    when len(items) == 0 { throw MathDomainError("average(): values must not be empty") }
+    give sum(items) / len(items)
+}
+
+# The statistical range of a list, and also the builtin's sequence form.
+#
+# This name takes over the global `range` for the whole process, so `use "math"`
+# used to break range(n) for every later caller. Dispatching on the argument
+# keeps both.
+export task range(items, stop = nil, steps = nil) {
+    when typeOf(items) != "array" {
+        first = 0
+        last = items
+        when stop != nil { first = items  last = stop }
+        when steps == nil { steps = 1 }
+        when not isFinite(first) or not isFinite(last) or not isFinite(steps) or floor(first) != first or floor(last) != last or floor(steps) != steps {
+            throw MathArgumentError("range(): bounds and step must be finite integers")
+        }
+        when first < MIN_SIGNED_INTEGER or first > MAX_SIGNED_INTEGER or last < MIN_SIGNED_INTEGER or last > MAX_SIGNED_INTEGER or steps < MIN_SIGNED_INTEGER or steps > MAX_SIGNED_INTEGER {
+            throw MathRangeError("range(): bounds and step must fit the signed integer range")
+        }
+        when (typeOf(first) == "float" and abs(first) > MAX_SAFE_FLOAT_INTEGER) or (typeOf(last) == "float" and abs(last) > MAX_SAFE_FLOAT_INTEGER) or (typeOf(steps) == "float" and abs(steps) > MAX_SAFE_FLOAT_INTEGER) {
+            throw MathRangeError("range(): float bounds and step must be exactly representable integers")
+        }
+        when steps == 0 { throw MathDomainError("range(): step cannot be zero") }
+        sequence = []
+        i = first
+        when steps > 0 {
+            while i < last {
+                push(sequence, i)
+                next = i + steps
+                when next <= i { throw MathRangeError("range(): sequence exceeds the signed integer range") }
+                i = next
+            }
+        } other {
+            while i > last {
+                push(sequence, i)
+                next = i + steps
+                when next >= i { throw MathRangeError("range(): sequence exceeds the signed integer range") }
+                i = next
+            }
+        }
+        give sequence
+    }
+    when stop != nil or steps != nil {
+        throw MathArgumentError("range(): array range accepts exactly one argument")
+    }
+    bounds = minMax(items)
+    give bounds["max"] - bounds["min"]
+}

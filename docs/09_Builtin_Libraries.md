@@ -237,6 +237,7 @@ FFI.Memory.free(textPtr)
 While EZ provides hundreds of global built-in functions, the language also ships with a rich modular standard library written in EZ itself (located in the `lib/` directory or managed via the `ezlib` package manager). You can import these directly:
 
 ```ez
+use "math"
 use "os"
 use "fs"
 use "sqlite"
@@ -244,11 +245,15 @@ use "crypto"
 use "httpx"
 use "datetime"
 
+// EZ math package: numerical, statistical, and linear-algebra APIs
+out sin(PI / 2)                         // 1
+out Statistics([2, 4, 6]).mean()        // 4
+
 // Example: Using the EZ SQLite module through FFI
 db = sqlite.connect("local.db")
 db.execute("CREATE TABLE users (id INTEGER, name TEXT)")
 ```
-These packages are automatically resolved by the VM's module loader, which searches the local directory, the `lib/` installation directory, and finally `C:/ezlib/`. The `sqlite` module loads a platform SQLite shared library through FFI; SQLite is not linked into the interpreter, and the removed `@persist` decorator is not part of this API.
+The interpreter ships the `math` package in its adjacent `lib/` directory, so it is available without a separate `ez install`. These packages are automatically resolved by the VM's module loader, which searches the local directory, the `lib/` installation directory, and finally `C:/ezlib/`. The `sqlite` module loads a platform SQLite shared library through FFI; SQLite is not linked into the interpreter, and the removed `@persist` decorator is not part of this API.
 
 ## 8. Edge Cases & Pitfalls
 - **Regex Invalid Syntax**: Passing an invalid regular expression string to `reMatch` or `reSearch` will cause a runtime exception to bubble up from the internal regex engine. Always wrap user-supplied regex strings in a `try/catch`.

@@ -1,0 +1,417 @@
+use "errors.ez"
+use "core.ez"
+use "trigonometry.ez"
+
+task _requireVectorNumber(value, name) {
+    when typeOf(value) != "integer" and typeOf(value) != "float" {
+        throw MathArgumentError(name + " must be a number")
+    }
+    when not isFinite(value) { throw MathDomainError(name + " must be finite") }
+}
+
+export model Vector2 {
+    init(x, y) {
+        _requireVectorNumber(x, "Vector2.x")
+        _requireVectorNumber(y, "Vector2.y")
+        self.x = x
+        self.y = y
+    }
+    task length() { give _mathHypot2(self.x, self.y) }
+    task normalize() {
+        scale = max(abs(self.x), abs(self.y))
+        when scale == 0 { throw MathDomainError("Vector2.normalize(): zero vector has no direction") }
+        x = self.x / scale
+        y = self.y / scale
+        length = sqrt(x * x + y * y)
+        self.x = x / length
+        self.y = y / length
+        give self
+    }
+    task dot(peer) { give self.x * peer.x + self.y * peer.y }
+    task distanceTo(peer) { give _mathHypot2(peer.x - self.x, peer.y - self.y) }
+    task angleTo(peer) { give atan2(peer.y - self.y, peer.x - self.x) }
+    task lerp(peer, t) { give Vector2(self.x + (peer.x - self.x) * clamp(t, 0, 1), self.y + (peer.y - self.y) * clamp(t, 0, 1)) }
+    task add(peer) { give Vector2(self.x + peer.x, self.y + peer.y) }
+    task sub(peer) { give Vector2(self.x - peer.x, self.y - peer.y) }
+    task mul(scalar) { give Vector2(self.x * scalar, self.y * scalar) }
+    task div(scalar) {
+        when scalar == 0 { throw MathDomainError("Vector2.div(): division by zero") }
+        give Vector2(self.x / scalar, self.y / scalar)
+    }
+}
+
+export model Vector3 {
+    init(x, y, z) {
+        _requireVectorNumber(x, "Vector3.x")
+        _requireVectorNumber(y, "Vector3.y")
+        _requireVectorNumber(z, "Vector3.z")
+        self.x = x
+        self.y = y
+        self.z = z
+    }
+    task length() { give _mathHypot3(self.x, self.y, self.z) }
+    task normalize() {
+        scale = max(max(abs(self.x), abs(self.y)), abs(self.z))
+        when scale == 0 { throw MathDomainError("Vector3.normalize(): zero vector has no direction") }
+        x = self.x / scale
+        y = self.y / scale
+        z = self.z / scale
+        length = sqrt(x * x + y * y + z * z)
+        self.x = x / length
+        self.y = y / length
+        self.z = z / length
+        give self
+    }
+    task dot(peer) { give self.x * peer.x + self.y * peer.y + self.z * peer.z }
+    task cross(peer) { give Vector3(self.y * peer.z - self.z * peer.y, self.z * peer.x - self.x * peer.z, self.x * peer.y - self.y * peer.x) }
+    task distanceTo(peer) { give _mathHypot3(peer.x - self.x, peer.y - self.y, peer.z - self.z) }
+    task lerp(peer, t) { give Vector3(self.x + (peer.x - self.x) * clamp(t, 0, 1), self.y + (peer.y - self.y) * clamp(t, 0, 1), self.z + (peer.z - self.z) * clamp(t, 0, 1)) }
+    task add(peer) { give Vector3(self.x + peer.x, self.y + peer.y, self.z + peer.z) }
+    task sub(peer) { give Vector3(self.x - peer.x, self.y - peer.y, self.z - peer.z) }
+    task mul(scalar) { give Vector3(self.x * scalar, self.y * scalar, self.z * scalar) }
+    task div(scalar) {
+        when scalar == 0 { throw MathDomainError("Vector3.div(): division by zero") }
+        give Vector3(self.x / scalar, self.y / scalar, self.z / scalar)
+    }
+}
+
+export model Matrix2x2 {
+    init(m00, m01, m10, m11) {
+        _requireVectorNumber(m00, "Matrix2x2.m00")
+        _requireVectorNumber(m01, "Matrix2x2.m01")
+        _requireVectorNumber(m10, "Matrix2x2.m10")
+        _requireVectorNumber(m11, "Matrix2x2.m11")
+        self.m00 = m00
+        self.m01 = m01
+        self.m10 = m10
+        self.m11 = m11
+    }
+    task determinant() { give self.m00 * self.m11 - self.m01 * self.m10 }
+    task inverse() {
+        scale = max(max(abs(self.m00), abs(self.m01)), max(abs(self.m10), abs(self.m11)))
+        when scale == 0 { throw MathSingularError("Matrix2x2.inverse(): matrix is singular") }
+        a = self.m00 / scale
+        b = self.m01 / scale
+        c = self.m10 / scale
+        d = self.m11 / scale
+        determinant = a * d - b * c
+        when determinant == 0 { throw MathSingularError("Matrix2x2.inverse(): matrix is singular") }
+        give Matrix2x2((d / determinant) / scale, (-b / determinant) / scale, (-c / determinant) / scale, (a / determinant) / scale)
+    }
+    task mulVector(vector) { give Vector2(self.m00 * vector.x + self.m01 * vector.y, self.m10 * vector.x + self.m11 * vector.y) }
+}
+
+export model Matrix {
+    init(sourceRows) {
+        when typeOf(sourceRows) != "array" or len(sourceRows) == 0 {
+            throw MathArgumentError("Matrix(): expected a non-empty array of rows")
+        }
+        self.rows = []
+        width = nil
+        get sourceRow in sourceRows {
+            when typeOf(sourceRow) != "array" or len(sourceRow) == 0 {
+                throw MathArgumentError("Matrix(): each row must be a non-empty array")
+            }
+            when width == nil { width = len(sourceRow) }
+            when len(sourceRow) != width {
+                throw MathArgumentError("Matrix(): all rows must have the same length")
+            }
+            row = []
+            get value in sourceRow {
+                _requireVectorNumber(value, "Matrix entry")
+                push(row, value)
+            }
+            push(self.rows, row)
+        }
+    }
+
+    task rowCount() { give len(self.rows) }
+    task columnCount() { give len(self.rows[0]) }
+    task isSquare() { give self.rowCount() == self.columnCount() }
+
+    task _requireSameShape(peer, operation) {
+        when typeOf(peer) != "instance" or peer.rowCount() != self.rowCount() or peer.columnCount() != self.columnCount() {
+            throw MathArgumentError("Matrix." + operation + "(): matrix dimensions must match")
+        }
+    }
+
+    task get(rowIndex, columnIndex) {
+        _requireVectorNumber(rowIndex, "Matrix.get(): rowIndex")
+        _requireVectorNumber(columnIndex, "Matrix.get(): columnIndex")
+        when floor(rowIndex) != rowIndex or rowIndex < 0 or rowIndex >= self.rowCount() or floor(columnIndex) != columnIndex or columnIndex < 0 or columnIndex >= self.columnCount() {
+            throw MathRangeError("Matrix.get(): index out of range")
+        }
+        give self.rows[rowIndex][columnIndex]
+    }
+
+    task transpose() {
+        transposedRows = []
+        repeat columnIndex = 0 to self.columnCount() - 1 {
+            row = []
+            repeat rowIndex = 0 to self.rowCount() - 1 {
+                push(row, self.rows[rowIndex][columnIndex])
+            }
+            push(transposedRows, row)
+        }
+        give Matrix(transposedRows)
+    }
+
+    task add(peer) {
+        self._requireSameShape(peer, "add")
+        resultRows = []
+        repeat rowIndex = 0 to self.rowCount() - 1 {
+            row = []
+            repeat columnIndex = 0 to self.columnCount() - 1 {
+                push(row, self.rows[rowIndex][columnIndex] + peer.rows[rowIndex][columnIndex])
+            }
+            push(resultRows, row)
+        }
+        give Matrix(resultRows)
+    }
+
+    task sub(peer) {
+        self._requireSameShape(peer, "sub")
+        resultRows = []
+        repeat rowIndex = 0 to self.rowCount() - 1 {
+            row = []
+            repeat columnIndex = 0 to self.columnCount() - 1 {
+                push(row, self.rows[rowIndex][columnIndex] - peer.rows[rowIndex][columnIndex])
+            }
+            push(resultRows, row)
+        }
+        give Matrix(resultRows)
+    }
+
+    task scale(scalar) {
+        _requireVectorNumber(scalar, "Matrix.scale(): scalar")
+        resultRows = []
+        repeat rowIndex = 0 to self.rowCount() - 1 {
+            row = []
+            repeat columnIndex = 0 to self.columnCount() - 1 {
+                push(row, self.rows[rowIndex][columnIndex] * scalar)
+            }
+            push(resultRows, row)
+        }
+        give Matrix(resultRows)
+    }
+
+    task multiply(peer) {
+        when typeOf(peer) != "instance" or self.columnCount() != peer.rowCount() {
+            throw MathArgumentError("Matrix.multiply(): inner dimensions must match")
+        }
+        resultRows = []
+        repeat rowIndex = 0 to self.rowCount() - 1 {
+            row = []
+            repeat columnIndex = 0 to peer.columnCount() - 1 {
+                total = 0.0
+                repeat innerIndex = 0 to self.columnCount() - 1 {
+                    total = total + self.rows[rowIndex][innerIndex] * peer.rows[innerIndex][columnIndex]
+                }
+                push(row, total)
+            }
+            push(resultRows, row)
+        }
+        give Matrix(resultRows)
+    }
+
+    task multiplyVector(vector) {
+        when typeOf(vector) != "array" or len(vector) != self.columnCount() {
+            throw MathArgumentError("Matrix.multiplyVector(): vector length must match the column count")
+        }
+        get value in vector {
+            _requireVectorNumber(value, "Matrix.multiplyVector(): vector entries")
+        }
+        result = []
+        repeat rowIndex = 0 to self.rowCount() - 1 {
+            total = 0.0
+            repeat columnIndex = 0 to self.columnCount() - 1 {
+                total = total + self.rows[rowIndex][columnIndex] * vector[columnIndex]
+            }
+            push(result, total)
+        }
+        give result
+    }
+
+    task determinant() {
+        when not self.isSquare() {
+            throw MathDomainError("Matrix.determinant(): matrix must be square")
+        }
+        work = []
+        repeat i = 0 to self.rowCount() - 1 {
+            row = []
+            repeat j = 0 to self.columnCount() - 1 {
+                push(row, self.rows[i][j])
+            }
+            push(work, row)
+        }
+        size = self.rowCount()
+        sign = 1
+        determinant = 1.0
+        repeat columnIndex = 0 to size - 1 {
+            pivotRow = columnIndex
+            repeat candidate = columnIndex + 1 to size - 1 {
+                when abs(work[candidate][columnIndex]) > abs(work[pivotRow][columnIndex]) {
+                    pivotRow = candidate
+                }
+            }
+            when work[pivotRow][columnIndex] == 0 { give 0 }
+            when pivotRow != columnIndex {
+                temp = work[columnIndex]
+                work[columnIndex] = work[pivotRow]
+                work[pivotRow] = temp
+                sign = -sign
+            }
+            pivot = work[columnIndex][columnIndex]
+            determinant = determinant * pivot
+            repeat rowIndex = columnIndex + 1 to size - 1 {
+                factor = work[rowIndex][columnIndex] / pivot
+                repeat updateColumn = columnIndex + 1 to size - 1 {
+                    work[rowIndex][updateColumn] = work[rowIndex][updateColumn] - factor * work[columnIndex][updateColumn]
+                }
+            }
+        }
+        give determinant * sign
+    }
+
+    task inverse() {
+        when not self.isSquare() {
+            throw MathDomainError("Matrix.inverse(): matrix must be square")
+        }
+        size = self.rowCount()
+        work = []
+        repeat rowIndex = 0 to size - 1 {
+            row = []
+            repeat columnIndex = 0 to size - 1 {
+                push(row, self.rows[rowIndex][columnIndex])
+            }
+            repeat columnIndex = 0 to size - 1 {
+                when rowIndex == columnIndex { push(row, 1.0) } other { push(row, 0.0) }
+            }
+            push(work, row)
+        }
+        repeat columnIndex = 0 to size - 1 {
+            pivotRow = columnIndex
+            repeat candidate = columnIndex + 1 to size - 1 {
+                when abs(work[candidate][columnIndex]) > abs(work[pivotRow][columnIndex]) {
+                    pivotRow = candidate
+                }
+            }
+            when work[pivotRow][columnIndex] == 0 {
+                throw MathSingularError("Matrix.inverse(): matrix is singular")
+            }
+            when pivotRow != columnIndex {
+                temp = work[columnIndex]
+                work[columnIndex] = work[pivotRow]
+                work[pivotRow] = temp
+            }
+            pivot = work[columnIndex][columnIndex]
+            repeat updateColumn = 0 to 2 * size - 1 {
+                work[columnIndex][updateColumn] = work[columnIndex][updateColumn] / pivot
+            }
+            repeat rowIndex = 0 to size - 1 {
+                when rowIndex != columnIndex {
+                    factor = work[rowIndex][columnIndex]
+                    repeat updateColumn = 0 to 2 * size - 1 {
+                        work[rowIndex][updateColumn] = work[rowIndex][updateColumn] - factor * work[columnIndex][updateColumn]
+                    }
+                }
+            }
+        }
+        inverseRows = []
+        repeat rowIndex = 0 to size - 1 {
+            row = []
+            repeat columnIndex = size to 2 * size - 1 {
+                push(row, work[rowIndex][columnIndex])
+            }
+            push(inverseRows, row)
+        }
+        give Matrix(inverseRows)
+    }
+
+    task solve(rhs) {
+        when not self.isSquare() or typeOf(rhs) != "array" or len(rhs) != self.rowCount() {
+            throw MathArgumentError("Matrix.solve(): expected a square matrix and a matching right-hand vector")
+        }
+        size = self.rowCount()
+        augmented = []
+        repeat rowIndex = 0 to size - 1 {
+            _requireVectorNumber(rhs[rowIndex], "Matrix.solve(): right-hand values")
+            row = []
+            repeat columnIndex = 0 to size - 1 {
+                push(row, self.rows[rowIndex][columnIndex])
+            }
+            push(row, rhs[rowIndex])
+            push(augmented, row)
+        }
+        repeat columnIndex = 0 to size - 1 {
+            pivotRow = columnIndex
+            repeat candidate = columnIndex + 1 to size - 1 {
+                when abs(augmented[candidate][columnIndex]) > abs(augmented[pivotRow][columnIndex]) {
+                    pivotRow = candidate
+                }
+            }
+            when augmented[pivotRow][columnIndex] == 0 {
+                throw MathSingularError("Matrix.solve(): matrix is singular")
+            }
+            when pivotRow != columnIndex {
+                temp = augmented[columnIndex]
+                augmented[columnIndex] = augmented[pivotRow]
+                augmented[pivotRow] = temp
+            }
+            pivot = augmented[columnIndex][columnIndex]
+            repeat updateColumn = columnIndex to size {
+                augmented[columnIndex][updateColumn] = augmented[columnIndex][updateColumn] / pivot
+            }
+            repeat rowIndex = 0 to size - 1 {
+                when rowIndex != columnIndex {
+                    factor = augmented[rowIndex][columnIndex]
+                    repeat updateColumn = columnIndex to size {
+                        augmented[rowIndex][updateColumn] = augmented[rowIndex][updateColumn] - factor * augmented[columnIndex][updateColumn]
+                    }
+                }
+            }
+        }
+        solution = []
+        repeat rowIndex = 0 to size - 1 { push(solution, augmented[rowIndex][size]) }
+        give solution
+    }
+}
+
+export model Matrix3x3 extends Matrix {
+    init(rows) {
+        when typeOf(rows) != "array" or len(rows) != 3 {
+            throw MathArgumentError("Matrix3x3(): expected three rows")
+        }
+        super(rows)
+        when self.columnCount() != 3 {
+            throw MathArgumentError("Matrix3x3(): expected three columns")
+        }
+    }
+}
+
+export model Matrix4x4 extends Matrix {
+    init(rows) {
+        when typeOf(rows) != "array" or len(rows) != 4 {
+            throw MathArgumentError("Matrix4x4(): expected four rows")
+        }
+        super(rows)
+        when self.columnCount() != 4 {
+            throw MathArgumentError("Matrix4x4(): expected four columns")
+        }
+    }
+}
+
+export task identityMatrix(size) {
+    when typeOf(size) != "integer" or size < 1 {
+        throw MathArgumentError("identityMatrix(): size must be a positive integer")
+    }
+    rows = []
+    repeat rowIndex = 0 to size - 1 {
+        row = []
+        repeat columnIndex = 0 to size - 1 {
+            when rowIndex == columnIndex { push(row, 1) } other { push(row, 0) }
+        }
+        push(rows, row)
+    }
+    give Matrix(rows)
+}

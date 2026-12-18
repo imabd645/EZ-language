@@ -1,0 +1,9 @@
+{
+  "name": "math",
+  "version": "2.1.0",
+  "description": "EZ math toolkit with statistics, probability distributions, numerical methods, linear algebra, complex numbers, and polynomials.",
+  "author": "EZ Development Team",
+  "main": "main.ez",
+  "repository": "https://github.com/imabd645/ezlib",
+  "dependencies": {}
+}

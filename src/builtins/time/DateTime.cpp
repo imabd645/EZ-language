@@ -85,7 +85,9 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                 t.tm_isdst = -1;
 
                 std::time_t epoch = std::mktime(&t);
-                if (epoch == -1) {
+                if (epoch == -1 || t.tm_year != year - 1900 || t.tm_mon != month - 1
+                    || t.tm_mday != day || t.tm_hour != hour || t.tm_min != minute
+                    || t.tm_sec != second) {
                     interp.throwException("ValueError", "Invalid date/time values", 0, "");
                     return Value();
                 }

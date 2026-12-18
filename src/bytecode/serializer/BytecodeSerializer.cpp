@@ -111,7 +111,7 @@ namespace {
             const size_t instructionOffset = pc;
             boundaries[pc] = true;
             uint8_t rawOp = code[pc++];
-            if (rawOp > static_cast<uint8_t>(OpCode::TAIL_CALL_SPREAD))
+            if (rawOp > static_cast<uint8_t>(OpCode::TAIL_CALL_KW))
                 verificationError(*func, instructionOffset, "unknown opcode " + std::to_string(rawOp));
             OpCode op = static_cast<OpCode>(rawOp);
 
@@ -236,6 +236,7 @@ namespace {
                 case OpCode::CALL:
                 case OpCode::TAIL_CALL:
                 case OpCode::CALL_KW:
+                case OpCode::TAIL_CALL_KW:
                 case OpCode::MAKE_ARRAY:
                 case OpCode::BUILD_TUPLE:
                 case OpCode::MAKE_DICT:

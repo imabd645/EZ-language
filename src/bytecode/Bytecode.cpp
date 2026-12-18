@@ -232,6 +232,7 @@ static const char* opcodeName(OpCode op) {
         case OpCode::ITER_CHECK_DONE: return "ITER_CHECK_DONE";
         case OpCode::ITER_NORMALIZE: return "ITER_NORMALIZE";
         case OpCode::TAIL_CALL_SPREAD: return "TAIL_CALL_SPREAD";
+        case OpCode::TAIL_CALL_KW: return "TAIL_CALL_KW";
         default: return "UNKNOWN";
     }
 }
@@ -319,6 +320,7 @@ size_t Chunk::disassembleInstruction(size_t offset, const std::vector<std::strin
         case OpCode::CALL:
         case OpCode::TAIL_CALL:
         case OpCode::CALL_KW:
+        case OpCode::TAIL_CALL_KW:
         case OpCode::CLOSE_UPVALUE: {
             uint8_t idx = code[offset + 1];
             std::cout << std::setw(4) << (int)idx << " ";

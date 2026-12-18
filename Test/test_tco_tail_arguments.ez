@@ -17,8 +17,18 @@ task positionalVariadic(n, ...args) {
     give positionalVariadic(n - 1, 1, 2)
 }
 
-variadicResult = positionalVariadic(10)
-assert(variadicResult == [1, 2], "tail calls should pack all positional rest arguments")
+variadicResult = positionalVariadic(5000)
+assert(variadicResult == [1, 2], "deep tail calls should pack all positional rest arguments")
+
+task emptyRestCountdown(n, ...args) {
+    when n <= 0 {
+        give args
+    }
+    give emptyRestCountdown(n - 1)
+}
+
+emptyRestResult = emptyRestCountdown(5000)
+assert(emptyRestResult == [], "deep tail calls should preserve empty rest arguments")
 
 task namedCountdown(n, acc) {
     when n <= 0 {
@@ -27,7 +37,17 @@ task namedCountdown(n, acc) {
     give namedCountdown(acc = acc + 1, n = n - 1)
 }
 
-namedResult = namedCountdown(100, 0)
-assert(namedResult == 100, "named recursive arguments should bind by parameter name")
+namedResult = namedCountdown(10000, 0)
+assert(namedResult == 10000, "deep named tail calls should bind parameters by name and reuse the frame")
+
+task namedDefaultCountdown(n, acc = 7) {
+    when n <= 0 {
+        give acc
+    }
+    give namedDefaultCountdown(n = n - 1)
+}
+
+namedDefaultResult = namedDefaultCountdown(5000)
+assert(namedDefaultResult == 7, "named tail calls should reapply omitted defaults")
 
 out "=== Tail-call argument handling passed ==="

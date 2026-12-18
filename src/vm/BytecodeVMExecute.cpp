@@ -197,6 +197,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
     CallFrame* frame = &frames.back();
     const uint8_t* ip = frame->ip;
     Value* stackTop = this->stackTop;
+    bool tailCallKw = false;
 
     // Does the innermost try block belong to a frame THIS run() invocation owns?
     //
@@ -223,7 +224,8 @@ void BytecodeVM::run(size_t targetFrameCount) {
     };
 
     auto reuseSelfTailCall = [this, &frame, &ip, &stackTop](const Value& callee,
-                                                            std::vector<Value> args) -> bool {
+                                                            const Value* args,
+                                                            size_t argCount) -> bool {
         bool isSelfTailCall = false;
         const std::vector<std::shared_ptr<UpvalueObj>>* calleeUpvalues = nullptr;
 
@@ -246,35 +248,41 @@ void BytecodeVM::run(size_t targetFrameCount) {
         if (!isSelfTailCall) return false;
 
         const auto& function = frame->function;
+        size_t frameArgCount = 0;
+        Value restArgs;
         if (!function->isVariadic) {
             size_t minArity = function->arity > function->defaultParamCount
                 ? function->arity - function->defaultParamCount
                 : 0;
-            if (args.size() < minArity || args.size() > function->arity) return false;
-            args.resize(function->arity);
+            if (argCount < minArity || argCount > function->arity) return false;
+            frameArgCount = function->arity;
         } else {
             const size_t restIndex = function->arity > 0 ? function->arity - 1 : 0;
-            if (args.size() < restIndex) {
-                args.resize(restIndex);
+            std::vector<Value> restValues;
+            if (argCount > restIndex) restValues.reserve(argCount - restIndex);
+            for (size_t i = restIndex; i < argCount; ++i) {
+                restValues.push_back(args[i]);
             }
-            std::vector<Value> restArgs;
-            if (args.size() > restIndex) {
-                restArgs.assign(args.begin() + restIndex, args.end());
-                args.resize(restIndex);
-            }
-            args.push_back(Value::makeArray(restArgs));
+            restArgs = Value::makeArray(restValues);
+            frameArgCount = restIndex + 1;
         }
 
-        if (args.size() > function->localCount) return false;
+        if (frameArgCount > function->localCount) return false;
 
         Value* oldTop = stackTop;
         closeUpvalues(frame->slots);
         if (calleeUpvalues) frameUpvalues.back().upvalues = *calleeUpvalues;
 
-        for (size_t i = 0; i < args.size(); ++i) {
-            frame->slots[i] = std::move(args[i]);
+        const size_t fixedArgCount = function->isVariadic
+            ? frameArgCount - 1
+            : frameArgCount;
+        for (size_t i = 0; i < fixedArgCount; ++i) {
+            frame->slots[i] = i < argCount ? args[i] : Value();
         }
-        clearStackSlots(frame->slots + args.size(), frame->slots + function->localCount);
+        if (function->isVariadic) {
+            frame->slots[frameArgCount - 1] = std::move(restArgs);
+        }
+        clearStackSlots(frame->slots + frameArgCount, frame->slots + function->localCount);
         stackTop = frame->slots + function->localCount;
         clearStackSlots(stackTop, oldTop);
         ip = function->chunk.code.data();
@@ -358,7 +366,8 @@ void BytecodeVM::run(size_t targetFrameCount) {
         &&handle_ITER_NEXT_VALUE,
         &&handle_ITER_CHECK_DONE,
         &&handle_ITER_NORMALIZE,
-        &&handle_TAIL_CALL_SPREAD
+        &&handle_TAIL_CALL_SPREAD,
+        &&handle_TAIL_CALL_KW
     };
     // Tracing is off in every normal run, so mark the check cold: the compiler
     // keeps the cerr call out of line instead of inlining an I/O path into the
@@ -1859,6 +1868,16 @@ void BytecodeVM::run(size_t targetFrameCount) {
                 }
                 
                 CASE_CODE(CALL_KW) {
+                    tailCallKw = false;
+                    goto call_kw_handler;
+                }
+
+                CASE_CODE(TAIL_CALL_KW) {
+                    tailCallKw = true;
+                    goto call_kw_handler;
+                }
+
+                call_kw_handler: {
                     bool handled = false;
                     {
                         uint8_t posCount = READ_BYTE();
@@ -1955,6 +1974,13 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         }
                         
                         if (!handled) {
+                            if (tailCallKw) {
+                                Value* argsStart = stackTop - totalArity;
+                                std::vector<Value> args(argsStart, stackTop);
+                                if (reuseSelfTailCall(callee, args.data(), args.size())) {
+                                    goto tail_call_restart;
+                                }
+                            }
                             SYNC_IP();
                             this->stackTop = stackTop;
                             if (dispatchCall(callee, totalArity, false, ip)) {
@@ -1973,8 +1999,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         uint8_t argCount = READ_BYTE();
                         Value* callBase = stackTop - argCount - 1;
                         Value callee = *callBase;
-                        std::vector<Value> args(callBase + 1, stackTop);
-                        if (reuseSelfTailCall(callee, std::move(args))) goto tail_call_restart;
+                        if (reuseSelfTailCall(callee, callBase + 1, argCount)) goto tail_call_restart;
 
                         SYNC_IP();
                         this->stackTop = stackTop;
@@ -2008,7 +2033,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             for (size_t i = 0; i < tuple.size(); ++i) args.push_back(tuple[i]);
                         }
 
-                        if (reuseSelfTailCall(callee, args)) goto tail_call_restart;
+                        if (reuseSelfTailCall(callee, args.data(), args.size())) goto tail_call_restart;
                         if (args.size() > 255) {
                             SYNC_IP();
                             runtimeError("Too many arguments in spread call (max 255)");

@@ -177,7 +177,7 @@ private:
     void compileIdentifier(const IdentifierExpr& expr);
     void compileBinary(const BinaryExpr& expr);
     void compileUnary(const UnaryExpr& expr);
-    void compileCall(const CallExpr& expr);
+    void compileCall(const CallExpr& expr, bool isTailCall = false);
     void compileIndex(const IndexExpr& expr);
 
     // How the source spelled a callee, and the table the VM reads it from when

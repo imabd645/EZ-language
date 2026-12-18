@@ -335,7 +335,7 @@ void BytecodeCompiler::recordCallSite(const std::string& name) {
         CallSiteInfo{ static_cast<uint32_t>(currentChunk().code.size()), name });
 }
 
-void BytecodeCompiler::compileCall(const CallExpr& expr) {
+void BytecodeCompiler::compileCall(const CallExpr& expr, bool isTailCall) {
     // ---- Intercept old(expr) in ensures clauses ----
     // old(expr) is not a real function — it refers to the value captured at function entry.
     if (!oldCaptures.empty()) {
@@ -395,8 +395,9 @@ void BytecodeCompiler::compileCall(const CallExpr& expr) {
         emitBytes(static_cast<uint8_t>(OpCode::MAKE_DICT),
                   static_cast<uint8_t>(kwCount));
                   
-        // Emit CALL_KW with positional argument count
-        emitBytes(static_cast<uint8_t>(OpCode::CALL_KW),
+        // Emit keyword tail calls separately so the VM can preserve normal
+        // keyword binding while reusing the current frame for genuine self-calls.
+        emitBytes(static_cast<uint8_t>(isTailCall ? OpCode::TAIL_CALL_KW : OpCode::CALL_KW),
                   static_cast<uint8_t>(posCount));
         recordCallSite(calleeDisplayName(expr.callee));
     } else if (!hasSpread) {

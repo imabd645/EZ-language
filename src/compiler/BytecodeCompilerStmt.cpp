@@ -761,8 +761,9 @@ void BytecodeCompiler::compileGive(const GiveStmt& stmt) {
 
                     if (hasNamedArguments) {
                         // Keep keyword binding semantics (parameter-name mapping,
-                        // defaults, and variadic packing) identical to a normal call.
-                        compileCall(call);
+                        // defaults, and variadic packing) identical to a normal call,
+                        // while retaining a distinct opcode for safe self-TCO.
+                        compileCall(call, true);
                         emitOp(OpCode::RETURN);
                     } else if (hasSpread) {
                         // Preserve TCO while using the normal spread expansion

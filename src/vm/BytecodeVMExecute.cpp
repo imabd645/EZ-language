@@ -1909,10 +1909,15 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             }
                             
                             std::vector<std::string> paramNames;
+                            bool isVariadicTarget = false;
                             if (target.isFunction()) {
-                                paramNames = target.asFunction()->params;
+                                auto function = target.asFunction();
+                                paramNames = function->params;
+                                isVariadicTarget = function->isVariadic;
                             } else if (target.isClosure()) {
-                                paramNames = target.asClosure()->function->paramNames;
+                                auto function = target.asClosure()->function;
+                                paramNames = function->paramNames;
+                                isVariadicTarget = function->isVariadic;
                             }
                             
                             // Check if the target actually has parameters and if paramOffset is valid
@@ -1920,7 +1925,9 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 paramOffset = 0; // fallback if it doesn't have 'self'
                             }
                             
-                            size_t expectedCallerParams = paramNames.size() > paramOffset ? paramNames.size() - paramOffset : 0;
+                            size_t parameterEnd = paramNames.size();
+                            if (isVariadicTarget && parameterEnd > 0) --parameterEnd;
+                            size_t expectedCallerParams = parameterEnd > paramOffset ? parameterEnd - paramOffset : 0;
                             
                             if (expectedCallerParams > posCount) {
                                 auto dict = kwargs.asDictionaryPtr();
@@ -1928,7 +1935,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 std::vector<Value> posArgs(stackTop - posCount, stackTop);
                                 stackTop -= posCount;
                                 
-                                for (size_t i = paramOffset; i < paramNames.size(); ++i) {
+                                for (size_t i = paramOffset; i < parameterEnd; ++i) {
                                     size_t callerArgIdx = i - paramOffset;
                                     if (callerArgIdx < posArgs.size()) {
                                         *stackTop++ = posArgs[callerArgIdx];

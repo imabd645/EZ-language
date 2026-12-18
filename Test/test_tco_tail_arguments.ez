@@ -50,4 +50,21 @@ task namedDefaultCountdown(n, acc = 7) {
 namedDefaultResult = namedDefaultCountdown(5000)
 assert(namedDefaultResult == 7, "named tail calls should reapply omitted defaults")
 
+task namedVariadicValues(n, ...rest) {
+    give rest
+}
+
+regularNamedVariadic = namedVariadicValues(n = 1)
+assert(regularNamedVariadic == [], "keyword calls should not pack an omitted rest parameter as nil")
+
+task namedVariadicCountdown(n, ...rest) {
+    when n <= 0 {
+        give rest
+    }
+    give namedVariadicCountdown(n = n - 1)
+}
+
+tailNamedVariadic = namedVariadicCountdown(5000)
+assert(tailNamedVariadic == [], "keyword tail calls should preserve an empty rest array")
+
 out "=== Tail-call argument handling passed ==="

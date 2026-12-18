@@ -1,0 +1,13 @@
+out "=== UTF-8 concatenation boundary edge cases ==="
+
+text = "A" + "é" + "🙂" + "中" + "Z"
+assert(len(text) == 5, "concatenation should preserve codepoint boundaries")
+assert(text[0] == "A", "first ASCII character should remain indexable")
+assert(text[1] == "é", "two-byte character should remain indexable after concatenation")
+assert(text[2] == "🙂", "four-byte character should remain indexable after concatenation")
+assert(text[3] == "中", "three-byte character should remain indexable after concatenation")
+assert(substr(text, 1, 3) == "é🙂中", "substring should select complete codepoints")
+assert(reverse(text) == "Z中🙂éA", "reverse should preserve complete UTF-8 sequences")
+assert(ord(text[2]) == 128578, "indexed supplementary character should decode correctly")
+
+out "=== UTF-8 concatenation tests passed ==="

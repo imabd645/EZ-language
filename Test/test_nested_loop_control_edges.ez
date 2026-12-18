@@ -1,0 +1,40 @@
+out "=== Nested loop control edge cases ==="
+
+visited = []
+repeat outer = 1 to 3 {
+    repeat inner = 1 to 3 {
+        when outer == 2 and inner == 2 {
+            skip
+        }
+        when outer == 3 and inner == 2 {
+            escape
+        }
+        push(visited, [outer, inner])
+    }
+}
+
+assert(
+    visited == [[1, 1], [1, 2], [1, 3], [2, 1], [2, 3], [3, 1]],
+    "skip should continue and escape should exit only the innermost loop"
+)
+
+sum = 0
+outer = 0
+while outer < 3 {
+    outer = outer + 1
+    inner = 0
+    while inner < 3 {
+        inner = inner + 1
+        when inner == 2 {
+            skip
+        }
+        sum = sum + outer * 10 + inner
+        when outer == 2 and inner == 3 {
+            escape
+        }
+    }
+}
+
+assert(sum == 132, "nested while loop should preserve the outer loop after inner escape")
+
+out "=== Nested loop control tests passed ==="

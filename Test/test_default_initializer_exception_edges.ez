@@ -1,0 +1,29 @@
+out "=== Default initializer exception and recovery edges ==="
+
+shouldFail = true
+
+task defaultValue() {
+    when shouldFail {
+        throw "default initializer failed"
+    }
+    give 42
+}
+
+task valueOrDefault(value = defaultValue()) {
+    give value
+}
+
+caught = false
+try {
+    valueOrDefault()
+} catch e {
+    caught = true
+}
+
+assert(caught, "an exception from a default initializer should reach the caller")
+assert(valueOrDefault(7) == 7, "an explicit argument should skip its failing default")
+
+shouldFail = false
+assert(valueOrDefault() == 42, "a later default call should work after the exception")
+
+out "=== Default initializer edge tests passed ==="

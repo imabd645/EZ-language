@@ -1,0 +1,22 @@
+out "=== Collection alias edge cases ==="
+
+source = [1, [2, 3]]
+alias = source
+childAlias = alias[1]
+childAlias[0] = 9
+assert(source[1][0] == 9, "array aliases should share nested mutable arrays")
+
+push(alias, 4)
+assert(len(source) == 3, "array aliases should observe appended elements")
+assert(source[2] == 4, "appended value should be visible through original alias")
+
+record = {"child": {"count": 1}, "explicitNil": nil}
+recordAlias = record
+nestedRecord = recordAlias["child"]
+nestedRecord["count"] = 2
+assert(record["child"]["count"] == 2, "dictionary aliases should share nested dictionaries")
+assert(has_key(record, "explicitNil"), "dictionary should retain keys whose values are nil")
+assert(record["explicitNil"] == nil, "explicit nil dictionary value should read as nil")
+assert(not has_key(record, "missing"), "missing dictionary key should remain absent")
+
+out "=== Collection alias tests passed ==="

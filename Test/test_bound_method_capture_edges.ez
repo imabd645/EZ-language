@@ -1,0 +1,32 @@
+out "=== Bound method capture edge cases ==="
+
+model Accumulator {
+    init(value) {
+        self.value = value
+    }
+
+    task add(amount) {
+        self.value = self.value + amount
+        give self.value
+    }
+
+    task current() {
+        give self.value
+    }
+}
+
+first = Accumulator(10)
+second = Accumulator(100)
+firstAdd = first.add
+secondAdd = second.add
+
+assert(firstAdd(5) == 15, "extracted method should retain its original receiver")
+assert(secondAdd(7) == 107, "separate extracted method should retain its own receiver")
+assert(first.current() == 15, "first receiver should keep its independent state")
+assert(second.current() == 107, "second receiver should keep its independent state")
+
+first = Accumulator(50)
+assert(firstAdd(3) == 18, "bound method should keep the original object after variable reassignment")
+assert(first.current() == 50, "reassigned variable should refer to a different object")
+
+out "=== Bound method capture tests passed ==="

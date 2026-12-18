@@ -1,0 +1,13 @@
+out "=== Signed integer boundary edges ==="
+
+maximum = 9223372036854775807
+minimum = -maximum - 1
+
+assert(maximum + 1 == minimum, "addition should wrap at the signed upper boundary")
+assert(minimum - 1 == maximum, "subtraction should wrap at the signed lower boundary")
+assert(-minimum == minimum, "negating the minimum integer should wrap deterministically")
+assert((1 << 63) == minimum, "a shift by the highest valid count should preserve the sign bit")
+assert((minimum & maximum) == 0, "bitwise operations should preserve opposite boundary bits")
+assert((minimum | maximum) == -1, "combining all signed integer bits should produce -1")
+
+out "=== Signed integer boundary tests passed ==="

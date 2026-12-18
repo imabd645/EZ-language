@@ -1,0 +1,50 @@
+out "=== Nested closure exception-unwind edge cases ==="
+
+task makeCallbacks() {
+    state = 0
+    reader = || {
+        give state
+    }
+    failingInner = || {
+        state = state + 1
+        throw "nested closure failure"
+    }
+    middle = || {
+        give failingInner()
+    }
+    outer = || {
+        give middle()
+    }
+    increment = || {
+        state = state + 1
+        give state
+    }
+    give [reader, outer, increment]
+}
+
+callbacks = makeCallbacks()
+readState = callbacks[0]
+callNested = callbacks[1]
+incrementState = callbacks[2]
+
+firstCaught = false
+try {
+    callNested()
+} catch error {
+    firstCaught = true
+}
+assert(firstCaught, "an inner closure exception should unwind through its callers")
+assert(readState() == 1, "state written before the exception should remain captured")
+
+secondCaught = false
+try {
+    callNested()
+} catch error {
+    secondCaught = true
+}
+assert(secondCaught, "the nested closure should remain reusable after unwinding")
+assert(readState() == 2, "repeated failures should update the shared captured state")
+assert(incrementState() == 3, "a sibling closure should still mutate the same upvalue")
+assert(readState() == 3, "the reader should observe the sibling closure's update")
+
+out "=== Nested closure exception-unwind tests passed ==="

@@ -1,0 +1,13 @@
+out "=== Keyword tail-call bytecode round-trip ==="
+
+task namedCountdown(n, acc = 5, ...rest) {
+    when n <= 0 {
+        give [acc, rest]
+    }
+    give namedCountdown(acc = acc + 1, n = n - 1)
+}
+
+result = namedCountdown(3000)
+assert(result == [3005, []], "serialized keyword tail calls should preserve defaults and empty rest")
+
+out "=== Keyword tail-call bytecode round-trip passed ==="

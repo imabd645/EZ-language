@@ -1,0 +1,23 @@
+out "=== Async error recovery edge cases ==="
+
+task failAsync(message) {
+    throw message
+}
+
+task returnAsync(value) {
+    give value
+}
+
+failedFuture = spawn(failAsync, "expected async failure")
+failureMessage = ""
+try {
+    await failedFuture
+} catch error {
+    failureMessage = str(error.message)
+}
+assert(failureMessage == "expected async failure", "await should propagate an async task exception")
+
+successfulFuture = spawn(returnAsync, 42)
+assert(await successfulFuture == 42, "a later future should still resolve after catching a failure")
+
+out "=== Async error recovery tests passed ==="

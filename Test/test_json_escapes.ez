@@ -35,10 +35,11 @@ check("empty string",  rt(""), "")
 
 out ""
 out "== decoding escapes written by other tools =="
-# \u0041 is 'A'; \u00e9 is 'é' (2 UTF-8 bytes); \ud83d\ude00 is an emoji (4 bytes)
+# \u0041 is 'A'; \u00e9 is 'é'; \ud83d\ude00 is an emoji.
+# len() counts Unicode codepoints, not the underlying UTF-8 bytes.
 check("\\u ascii",     parse_json("{\"s\": \"\\u0041\"}")["s"], "A")
-check("\\u latin1 len", len(parse_json("{\"s\": \"\\u00e9\"}")["s"]), 2)
-check("\\u surrogate len", len(parse_json("{\"s\": \"\\ud83d\\ude00\"}")["s"]), 4)
+check("\\u latin1 len", len(parse_json("{\"s\": \"\\u00e9\"}")["s"]), 1)
+check("\\u surrogate len", len(parse_json("{\"s\": \"\\ud83d\\ude00\"}")["s"]), 1)
 check("\\/ solidus",   parse_json("{\"s\": \"a\\/b\"}")["s"], "a/b")
 check("\\b backspace", bytes(parse_json("{\"s\": \"\\b\"}")["s"]), "8 ")
 check("\\f formfeed",  bytes(parse_json("{\"s\": \"\\f\"}")["s"]), "12 ")

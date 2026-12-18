@@ -1,0 +1,34 @@
+out "=== Shared closure upvalue edge cases ==="
+
+task makeSharedState(start) {
+    value = start
+    reader = || { give value }
+    increment = || {
+        value = value + 1
+        give value
+    }
+    makeNestedIncrement = || {
+        value = value + 1
+        give || {
+            value = value + 1
+            give value
+        }
+    }
+    give [reader, increment, makeNestedIncrement]
+}
+
+callbacks = makeSharedState(10)
+readValue = callbacks[0]
+increment = callbacks[1]
+makeNestedIncrement = callbacks[2]
+
+assert(readValue() == 10, "captured local should survive creator return")
+assert(increment() == 11, "first closure should mutate shared captured state")
+assert(readValue() == 11, "sibling closure should observe the mutation")
+
+nestedIncrement = makeNestedIncrement()
+assert(readValue() == 12, "outer closure should update shared state")
+assert(nestedIncrement() == 13, "nested closure should retain the same upvalue")
+assert(readValue() == 13, "all closures should observe the nested mutation")
+
+out "=== Shared closure upvalue tests passed ==="

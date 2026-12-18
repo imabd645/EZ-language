@@ -1,0 +1,50 @@
+out "=== DateTime argument error edges ==="
+
+task dynamic(value) {
+    give value
+}
+
+task raisesTypeError(fn) {
+    caught = false
+    try {
+        fn()
+    } catch (TypeError error) {
+        caught = true
+    } catch error {
+    }
+    give caught
+}
+
+task raisesValueError(fn) {
+    caught = false
+    try {
+        fn()
+    } catch (ValueError error) {
+        caught = true
+    } catch error {
+    }
+    give caught
+}
+
+date = DateTime(2024, 1, 2, 3, 4, 5)
+
+assert(raisesTypeError(|| { DateTime(2024, 1) }),
+    "the constructor should reject unsupported argument counts")
+assert(raisesTypeError(|| { DateTime(2024, 1, 2, 3) }),
+    "the constructor should reject four arguments")
+assert(raisesValueError(|| { DateTime(2024, dynamic("1"), 2) }),
+    "date components should reject nonnumeric values with ValueError")
+
+assert(raisesTypeError(|| { date.diff(dynamic(1)) }),
+    "diff should reject values that are not DateTime instances")
+assert(raisesTypeError(|| { date.addMs(dynamic("1")) }),
+    "addMs should reject nonnumeric deltas")
+assert(raisesTypeError(|| { date.addSeconds(dynamic(nil)) }),
+    "addSeconds should reject nil deltas")
+assert(raisesTypeError(|| { date.addDays(dynamic("one")) }),
+    "addDays should reject nonnumeric deltas")
+
+assert(date.addMs(1).diff(date) == 1,
+    "valid operations should still work after caught argument errors")
+
+out "=== DateTime argument error tests passed ==="

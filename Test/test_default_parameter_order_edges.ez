@@ -1,0 +1,30 @@
+out "=== Default parameter evaluation edge cases ==="
+
+defaultOrder = []
+task recordDefault(name, value) {
+    push(defaultOrder, name)
+    give value
+}
+
+task dependentDefaults(a = recordDefault("a", 2),
+                       b = recordDefault("b", a + 3),
+                       c = recordDefault("c", b * 2)) {
+    give [a, b, c]
+}
+
+assert(dependentDefaults() == [2, 5, 10], "defaults should be evaluated left to right")
+assert(defaultOrder == ["a", "b", "c"], "all omitted defaults should run in parameter order")
+
+defaultOrder = []
+assert(dependentDefaults(4) == [4, 7, 14], "later defaults should see earlier supplied arguments")
+assert(defaultOrder == ["b", "c"], "supplied parameters should not evaluate their defaults")
+
+defaultOrder = []
+assert(dependentDefaults(c = 99) == [2, 5, 99], "named argument should override its default only")
+assert(defaultOrder == ["a", "b"], "other omitted defaults should still run in order")
+
+defaultOrder = []
+assert(dependentDefaults(nil, 6) == [2, 6, 12], "nil should trigger that parameter's default")
+assert(defaultOrder == ["a", "c"], "explicit values should skip their default expressions")
+
+out "=== Default parameter tests passed ==="

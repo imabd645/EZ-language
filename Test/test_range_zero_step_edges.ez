@@ -1,0 +1,16 @@
+out "=== Range zero-step and boundary edges ==="
+
+caught = false
+try {
+    range(0, 5, 0)
+} catch e {
+    caught = true
+}
+assert(caught, "range should reject a zero step")
+
+assert(range(0, 5, 2) == [0, 2, 4], "positive steps should stop before the end")
+assert(range(5, 0, -2) == [5, 3, 1], "negative steps should stop before the end")
+assert(range(5, 0, 2) == [], "a positive step toward a lower end should be empty")
+assert(range(5, 5, 1) == [], "equal start and end should produce an empty range")
+
+out "=== Range edge tests passed ==="

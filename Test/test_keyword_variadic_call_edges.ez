@@ -1,0 +1,19 @@
+out "=== Keyword variadic call edge cases ==="
+
+task packValues(required, optional = 9, ...rest) {
+    give [required, optional, rest]
+}
+
+allNamed = packValues(required = 1)
+assert(allNamed == [1, 9, []], "named fixed argument should leave defaults and rest empty")
+
+reorderedNamed = packValues(optional = 2, required = 3)
+assert(reorderedNamed == [3, 2, []], "reordered named fixed args should not populate rest")
+
+positionalRest = packValues(4, 5, 6, 7)
+assert(positionalRest == [4, 5, [6, 7]], "positional extras should still populate rest")
+
+restOnly = packValues(8)
+assert(restOnly[2] == [], "omitted rest parameter should be an empty array")
+
+out "=== Keyword variadic call tests passed ==="

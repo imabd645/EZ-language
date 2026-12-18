@@ -1,0 +1,32 @@
+out "=== Dictionary iteration recovery edge cases ==="
+
+record = {"alpha": 1, "beta": 2}
+mutationCaught = false
+
+try {
+    get [key, value] in record {
+        record["alpha"] = 10
+    }
+} catch error {
+    mutationCaught = true
+}
+
+assert(mutationCaught, "mutating a dictionary during iteration should be detected")
+assert(record["alpha"] == 10, "the attempted mutation should remain visible")
+
+keysAfterFailure = []
+valueTotalAfterFailure = 0
+get [key, value] in record {
+    push(keysAfterFailure, key)
+    valueTotalAfterFailure = valueTotalAfterFailure + value
+}
+
+assert(len(keysAfterFailure) == 2, "a fresh iterator should visit the dictionary after failure")
+assert(contains(keysAfterFailure, "alpha") and contains(keysAfterFailure, "beta"),
+    "the recovered iterator should yield both keys")
+assert(valueTotalAfterFailure == 12, "the recovered iterator should read current values")
+
+record["gamma"] = 3
+assert(record["gamma"] == 3, "dictionary writes should still work after iterator recovery")
+
+out "=== Dictionary iteration recovery tests passed ==="

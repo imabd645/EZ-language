@@ -1,0 +1,24 @@
+out "=== Repeated exception and finally edge cases ==="
+
+succeeded = []
+caught = []
+finalized = []
+
+repeat i = 1 to 20 {
+    try {
+        when i % 2 == 0 {
+            throw i
+        }
+        push(succeeded, i)
+    } catch error {
+        push(caught, i)
+    } finally {
+        push(finalized, i)
+    }
+}
+
+assert(succeeded == [1, 3, 5, 7, 9, 11, 13, 15, 17, 19], "odd iterations should continue normally")
+assert(caught == [2, 4, 6, 8, 10, 12, 14, 16, 18, 20], "each thrown value should be caught once")
+assert(len(finalized) == 20, "finally should run exactly once after every iteration")
+
+out "=== Repeated exception and finally tests passed ==="

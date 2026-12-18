@@ -1,0 +1,37 @@
+out "=== Closure state across exceptions ==="
+
+task makeCounter() {
+    count = 0
+    give |fail| {
+        count = count + 1
+        when fail {
+            throw "counter failure"
+        }
+        give count
+    }
+}
+
+counter = makeCounter()
+assert(counter(false) == 1, "returned closure should retain its captured local")
+
+caught = false
+try {
+    counter(true)
+} catch error {
+    caught = true
+}
+assert(caught, "the closure should propagate its thrown exception")
+assert(counter(false) == 3,
+    "captured state should remain valid after an exception unwinds the closure call")
+
+secondFailureCaught = false
+try {
+    counter(true)
+} catch error {
+    secondFailureCaught = true
+}
+assert(secondFailureCaught, "the closure should remain callable after an earlier failure")
+assert(counter(false) == 5,
+    "repeated exception unwinding should preserve every captured-state update")
+
+out "=== Closure exception-state tests passed ==="

@@ -1,0 +1,17 @@
+out "=== DateTime weekday and formatting edges ==="
+
+leapDay = DateTime(2024, 2, 29, 23, 59, 58)
+assert(leapDay.weekday() == 4, "2024-02-29 should be Thursday")
+assert(leapDay.format("%Y-%m-%d %H:%M:%S") == "2024-02-29 23:59:58",
+    "format should preserve all calendar and time components")
+assert(leapDay.toString() == "2024-02-29T23:59:58",
+    "toString should emit the ISO-style local timestamp")
+
+saturday = DateTime(2024, 3, 2)
+sunday = DateTime(2024, 3, 3)
+assert(saturday.weekday() == 6, "weekday should report Saturday as 6")
+assert(sunday.weekday() == 0, "weekday should report Sunday as 0")
+assert(saturday.format("%Y-%m-%d") == "2024-03-02",
+    "date-only formatting should omit time components")
+
+out "=== DateTime weekday and formatting tests passed ==="

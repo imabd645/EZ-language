@@ -1,0 +1,16 @@
+out "=== awaitAll completion-order edge cases ==="
+
+task delayedValue(value, delayMs) {
+    wait(delayMs)
+    give value
+}
+
+slow = spawn(delayedValue, "first", 40)
+fast = spawn(delayedValue, "second", 1)
+middle = spawn(delayedValue, "third", 15)
+
+results = awaitAll([slow, fast, middle])
+assert(results == ["first", "second", "third"],
+    "awaitAll should return results in input order, not completion order")
+
+out "=== awaitAll ordering edge tests passed ==="

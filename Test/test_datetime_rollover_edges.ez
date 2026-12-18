@@ -1,0 +1,63 @@
+out "=== DateTime calendar rollover edges ==="
+
+beforeLeapDay = DateTime(2024, 2, 28, 23, 59, 59)
+leapDay = beforeLeapDay.addSeconds(1)
+assert(leapDay.year() == 2024, "leap-day rollover should preserve the year")
+assert(leapDay.month() == 2, "leap-day rollover should preserve the month")
+assert(leapDay.day() == 29, "February 28 should roll into leap day")
+assert(leapDay.hour() == 0 and leapDay.minute() == 0 and leapDay.second() == 0,
+    "midnight rollover should reset time components")
+assert(leapDay.diff(beforeLeapDay) == 1000, "DateTime addition should not mutate its source")
+assert(beforeLeapDay.day() == 28 and beforeLeapDay.second() == 59,
+    "the original DateTime should remain unchanged")
+
+beforeNewYear = DateTime(2024, 12, 31, 23, 59, 59)
+newYear = beforeNewYear.addSeconds(1)
+assert(newYear.year() == 2025 and newYear.month() == 1 and newYear.day() == 1,
+    "year-end rollover should advance the calendar year")
+
+beforeYear = newYear.addSeconds(-1)
+assert(beforeYear.year() == 2024 and beforeYear.month() == 12 and beforeYear.day() == 31,
+    "negative time addition should cross into the previous calendar year")
+assert(beforeYear.hour() == 23 and beforeYear.minute() == 59 and beforeYear.second() == 59,
+    "negative time addition should preserve the one-second offset")
+
+precise = DateTime(2024, 3, 1, 0, 0, 0)
+oneMillisecondLater = precise.addMs(1)
+assert(oneMillisecondLater.timestamp() - precise.timestamp() == 1,
+    "addMs should preserve millisecond precision")
+assert(oneMillisecondLater.diff(precise) == 1 and precise.diff(oneMillisecondLater) == -1,
+    "DateTime.diff should preserve the sign and precision of small differences")
+
+validCenturyLeapDay = DateTime(2000, 2, 29)
+assert(validCenturyLeapDay.year() == 2000 and validCenturyLeapDay.month() == 2
+    and validCenturyLeapDay.day() == 29,
+    "years divisible by 400 should retain February 29")
+
+task rejectsDate(year, month, day) {
+    caught = false
+    try {
+        candidate = DateTime(year, month, day)
+    } catch (ValueError error) {
+        caught = true
+    }
+    give caught
+}
+
+task rejectsTime(year, month, day, hour, minute, second) {
+    caught = false
+    try {
+        candidate = DateTime(year, month, day, hour, minute, second)
+    } catch (ValueError error) {
+        caught = true
+    }
+    give caught
+}
+
+assert(rejectsDate(2100, 2, 29), "a century not divisible by 400 should reject February 29")
+assert(rejectsDate(2023, 2, 29), "a non-leap year should reject February 29")
+assert(rejectsDate(2024, 4, 31), "a month should reject a day beyond its length")
+assert(rejectsTime(2024, 1, 1, 24, 0, 0), "the hour should not normalize past midnight")
+assert(rejectsTime(2024, 1, 1, 0, 60, 0), "the minute should not normalize into the next hour")
+
+out "=== DateTime rollover edge tests passed ==="

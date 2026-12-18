@@ -1,0 +1,33 @@
+out "=== Tail-call argument handling ==="
+
+task spreadCountdown(n, ...args) {
+    when n <= 0 {
+        give len(args)
+    }
+    give spreadCountdown(n - 1, ...args)
+}
+
+spreadResult = spreadCountdown(600, ...[10, 20, 30])
+assert(spreadResult == 3, "spread tail calls should expand arguments and reuse frames")
+
+task positionalVariadic(n, ...args) {
+    when n <= 0 {
+        give args
+    }
+    give positionalVariadic(n - 1, 1, 2)
+}
+
+variadicResult = positionalVariadic(10)
+assert(variadicResult == [1, 2], "tail calls should pack all positional rest arguments")
+
+task namedCountdown(n, acc) {
+    when n <= 0 {
+        give acc
+    }
+    give namedCountdown(acc = acc + 1, n = n - 1)
+}
+
+namedResult = namedCountdown(100, 0)
+assert(namedResult == 100, "named recursive arguments should bind by parameter name")
+
+out "=== Tail-call argument handling passed ==="

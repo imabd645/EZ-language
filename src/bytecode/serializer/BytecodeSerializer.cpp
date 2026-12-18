@@ -111,7 +111,7 @@ namespace {
             const size_t instructionOffset = pc;
             boundaries[pc] = true;
             uint8_t rawOp = code[pc++];
-            if (rawOp > static_cast<uint8_t>(OpCode::ITER_NORMALIZE))
+            if (rawOp > static_cast<uint8_t>(OpCode::TAIL_CALL_SPREAD))
                 verificationError(*func, instructionOffset, "unknown opcode " + std::to_string(rawOp));
             OpCode op = static_cast<OpCode>(rawOp);
 

@@ -231,6 +231,7 @@ static const char* opcodeName(OpCode op) {
         case OpCode::ITER_NEXT_VALUE: return "ITER_NEXT_VALUE";
         case OpCode::ITER_CHECK_DONE: return "ITER_CHECK_DONE";
         case OpCode::ITER_NORMALIZE: return "ITER_NORMALIZE";
+        case OpCode::TAIL_CALL_SPREAD: return "TAIL_CALL_SPREAD";
         default: return "UNKNOWN";
     }
 }

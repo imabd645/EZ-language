@@ -185,7 +185,8 @@ enum class OpCode : uint8_t {
     ITER_NEXT_VALUE,     // offset: native iterator -> next value, or pop it and branch when exhausted;
                          // model iterator -> start next() as a normal EZ call (ITER_CHECK_DONE follows)
     ITER_CHECK_DONE,     // offset: branch if the value on top is StopIteration (model next() results only)
-    ITER_NORMALIZE       // after MAKE_ITERATOR: validate/wrap what a model's iter() returned
+    ITER_NORMALIZE,      // after MAKE_ITERATOR: validate/wrap what a model's iter() returned
+    TAIL_CALL_SPREAD     // [callee, args array] -> tail-call with expanded arguments
 };
 
 // Instruction encoding helpers

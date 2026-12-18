@@ -752,15 +752,45 @@ void BytecodeCompiler::compileGive(const GiveStmt& stmt) {
             // Check if callee is an identifier matching the current function name
             if (auto* idPtr = std::get_if<IdentifierExpr*>(&call.callee->variant)) {
                 if ((*idPtr)->name == current->function->name) {
-                    // Compile callee (the function itself)
-                    compileExpr(call.callee);
-                    // Compile arguments
-                    for (const auto& arg : call.arguments) {
-                        compileExpr(arg);
+                    bool hasSpread = false;
+                    bool hasNamedArguments = false;
+                    for (size_t i = 0; i < call.arguments.size(); ++i) {
+                        hasSpread |= std::holds_alternative<SpreadExpr*>(call.arguments[i]->variant);
+                        hasNamedArguments |= i < call.argNames.size() && !call.argNames[i].empty();
                     }
-                    // Emit TAIL_CALL with argument count
-                    emitOp(OpCode::TAIL_CALL);
-                    emitByte(static_cast<uint8_t>(call.arguments.size()));
+
+                    if (hasNamedArguments) {
+                        // Keep keyword binding semantics (parameter-name mapping,
+                        // defaults, and variadic packing) identical to a normal call.
+                        compileCall(call);
+                        emitOp(OpCode::RETURN);
+                    } else if (hasSpread) {
+                        // Preserve TCO while using the normal spread expansion
+                        // rules at runtime instead of compiling SpreadExpr directly.
+                        compileExpr(call.callee);
+                        emitBytes(static_cast<uint8_t>(OpCode::MAKE_ARRAY), 0);
+                        for (const auto& arg : call.arguments) {
+                            if (std::holds_alternative<SpreadExpr*>(arg->variant)) {
+                                auto spread = std::get<SpreadExpr*>(arg->variant);
+                                compileExpr(spread->expression);
+                                emitOp(OpCode::ARRAY_EXTEND);
+                            } else {
+                                compileExpr(arg);
+                                emitOp(OpCode::ARRAY_APPEND);
+                            }
+                        }
+                        emitOp(OpCode::TAIL_CALL_SPREAD);
+                        emitOp(OpCode::RETURN);
+                    } else if (call.arguments.size() > 255) {
+                        errorAt("Too many arguments (max 255)", currentLine);
+                    } else {
+                        // Compile the ordinary positional form directly.
+                        compileExpr(call.callee);
+                        for (const auto& arg : call.arguments) compileExpr(arg);
+                        emitOp(OpCode::TAIL_CALL);
+                        emitByte(static_cast<uint8_t>(call.arguments.size()));
+                        emitOp(OpCode::RETURN);
+                    }
 
                     // Matching the callee by NAME is only a guess: the name may
                     // resolve to something other than this function (a global
@@ -779,9 +809,8 @@ void BytecodeCompiler::compileGive(const GiveStmt& stmt) {
                     // returned nil for every input.
                     //
                     // On the self-tail-call path the VM jumps back to the
-                    // function's first instruction, so this RETURN is never
-                    // reached and frame reuse is unaffected.
-                    emitOp(OpCode::RETURN);
+                    // function's first instruction; the following RETURN is
+                    // only used when the name resolves to a different callable.
                     isTailCall = true;
                 }
             }

@@ -287,6 +287,10 @@ if(BUILD_TESTING)
         COMMAND "$<TARGET_FILE:ez>" "${CMAKE_SOURCE_DIR}/Test/test_iterator_model_protocol.ez")
     set_tests_properties(iterator_collection_edges iterator_model_protocol
         PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME tail_call_argument_handling
+        COMMAND "$<TARGET_FILE:ez>" "${CMAKE_SOURCE_DIR}/Test/test_tco_tail_arguments.ez")
+    set_tests_properties(tail_call_argument_handling
+        PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
     set(iterator_edge_test_scripts
         test_iterator_array_nested.ez
         test_iterator_array_control.ez

@@ -222,6 +222,65 @@ void BytecodeVM::run(size_t targetFrameCount) {
         return describeException(exc);
     };
 
+    auto reuseSelfTailCall = [this, &frame, &ip, &stackTop](const Value& callee,
+                                                            std::vector<Value> args) -> bool {
+        bool isSelfTailCall = false;
+        const std::vector<std::shared_ptr<UpvalueObj>>* calleeUpvalues = nullptr;
+
+        if (callee.isClosure()) {
+            auto closure = callee.asClosure();
+            if (closure && closure->function == frame->function) {
+                isSelfTailCall = true;
+                calleeUpvalues = &closure->upvalues;
+            }
+        } else if (callee.isFunction()) {
+            auto function = callee.asFunction();
+            if (function) {
+                std::shared_lock<std::shared_mutex> lock(globalEnv->registryMutex);
+                auto it = globalEnv->compiledFunctionCache.find(function.get());
+                isSelfTailCall = it != globalEnv->compiledFunctionCache.end() &&
+                                 it->second == frame->function;
+            }
+        }
+
+        if (!isSelfTailCall) return false;
+
+        const auto& function = frame->function;
+        if (!function->isVariadic) {
+            size_t minArity = function->arity > function->defaultParamCount
+                ? function->arity - function->defaultParamCount
+                : 0;
+            if (args.size() < minArity || args.size() > function->arity) return false;
+            args.resize(function->arity);
+        } else {
+            const size_t restIndex = function->arity > 0 ? function->arity - 1 : 0;
+            if (args.size() < restIndex) {
+                args.resize(restIndex);
+            }
+            std::vector<Value> restArgs;
+            if (args.size() > restIndex) {
+                restArgs.assign(args.begin() + restIndex, args.end());
+                args.resize(restIndex);
+            }
+            args.push_back(Value::makeArray(restArgs));
+        }
+
+        if (args.size() > function->localCount) return false;
+
+        Value* oldTop = stackTop;
+        closeUpvalues(frame->slots);
+        if (calleeUpvalues) frameUpvalues.back().upvalues = *calleeUpvalues;
+
+        for (size_t i = 0; i < args.size(); ++i) {
+            frame->slots[i] = std::move(args[i]);
+        }
+        clearStackSlots(frame->slots + args.size(), frame->slots + function->localCount);
+        stackTop = frame->slots + function->localCount;
+        clearStackSlots(stackTop, oldTop);
+        ip = function->chunk.code.data();
+        return true;
+    };
+
 #define SYNC_IP() { if (!frames.empty()) frame->ip = ip; this->stackTop = stackTop; }
 #define LOAD_FRAME() { frame = &frames.back(); ip = frame->ip; stackTop = this->stackTop; }
 #define REFRESH_FRAME() { frame = &frames.back(); }
@@ -298,7 +357,8 @@ void BytecodeVM::run(size_t targetFrameCount) {
         &&handle_MAKE_DICT_ITERATOR,
         &&handle_ITER_NEXT_VALUE,
         &&handle_ITER_CHECK_DONE,
-        &&handle_ITER_NORMALIZE
+        &&handle_ITER_NORMALIZE,
+        &&handle_TAIL_CALL_SPREAD
     };
     // Tracing is off in every normal run, so mark the check cold: the compiler
     // keeps the cerr call out of line instead of inlining an I/O path into the
@@ -1911,65 +1971,10 @@ void BytecodeVM::run(size_t targetFrameCount) {
                 CASE_CODE(TAIL_CALL) {
                     {
                         uint8_t argCount = READ_BYTE();
-                        Value callee = *(stackTop - argCount - 1);
-
-                        // Is this a tail call back into the function this frame is
-                        // already running? If so we can reuse the frame instead of
-                        // pushing a new one.
-                        //
-                        // This used to only test callee.isFunction(). But a `task`
-                        // compiles to a CLOSURE (see `ez <file> --dump`), so the
-                        // callee is normally an EZClosure and isFunction() is false
-                        // -- the check never matched, TCO never engaged, and tail
-                        // recursion piled up frames until it hit FRAMES_MAX.
-                        bool isSelfTailCall = false;
-                        const std::vector<std::shared_ptr<UpvalueObj>>* calleeUpvalues = nullptr;
-
-                        if (callee.isClosure()) {
-                            auto cl = callee.asClosure();
-                            if (cl && cl->function == frame->function) {
-                                isSelfTailCall = true;
-                                calleeUpvalues = &cl->upvalues;
-                            }
-                        } else if (callee.isFunction()) {
-                            auto ezFunc = callee.asFunction();
-                            if (ezFunc) {
-                                std::shared_lock<std::shared_mutex> lk(globalEnv->registryMutex);
-                                auto it = globalEnv->compiledFunctionCache.find(ezFunc.get());
-                                if (it != globalEnv->compiledFunctionCache.end() && it->second == frame->function) {
-                                    isSelfTailCall = true;
-                                }
-                            }
-                        }
-
-                        if (isSelfTailCall) {
-                            Value* oldTop = stackTop;
-                            size_t localCount = frame->function->localCount;
-
-                            // Any closure created during THIS iteration captured our
-                            // locals by pointer. Close those upvalues before we reuse
-                            // the slots, or they would silently observe the next
-                            // iteration's values (or freed slots).
-                            closeUpvalues(frame->slots);
-
-                            // The callee may be a different closure instance over the
-                            // same function, so adopt its upvalues for the next round.
-                            if (calleeUpvalues) frameUpvalues.back().upvalues = *calleeUpvalues;
-
-                            for (int i = 0; i < argCount; i++) {
-                                frame->slots[i] = *(stackTop - argCount + i);
-                            }
-                            // Reset the reused frame's non-parameter locals to
-                            // NIL (fresh-call semantics) so values from the prior
-                            // iteration don't linger and root dead objects.
-                            clearStackSlots(frame->slots + argCount, frame->slots + localCount);
-                            stackTop = frame->slots + localCount;
-                            // Release the abandoned callee/args/temporaries that
-                            // sat above the reused frame.
-                            clearStackSlots(stackTop, oldTop);
-                            ip = frame->function->chunk.code.data();
-                            goto tail_call_restart;
-                        }
+                        Value* callBase = stackTop - argCount - 1;
+                        Value callee = *callBase;
+                        std::vector<Value> args(callBase + 1, stackTop);
+                        if (reuseSelfTailCall(callee, std::move(args))) goto tail_call_restart;
 
                         SYNC_IP();
                         this->stackTop = stackTop;
@@ -1981,9 +1986,54 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         stackTop = this->stackTop;
                     }
                     DISPATCH();
-                    tail_call_restart:
+                }
+
+                CASE_CODE(TAIL_CALL_SPREAD) {
+                    {
+                        Value* callBase = stackTop - 2;
+                        Value callee = *callBase;
+                        Value argsValue = *(callBase + 1);
+                        if (!argsValue.isArray() && !argsValue.isTuple()) {
+                            SYNC_IP();
+                            runtimeError("TAIL_CALL_SPREAD requires an array or tuple of arguments");
+                            RAISE_FAULT();
+                        }
+
+                        std::vector<Value> args;
+                        if (argsValue.isArray()) {
+                            args = argsValue.asArray().getElementsCopy();
+                        } else {
+                            const auto& tuple = argsValue.asTuple();
+                            args.reserve(tuple.size());
+                            for (size_t i = 0; i < tuple.size(); ++i) args.push_back(tuple[i]);
+                        }
+
+                        if (reuseSelfTailCall(callee, args)) goto tail_call_restart;
+                        if (args.size() > 255) {
+                            SYNC_IP();
+                            runtimeError("Too many arguments in spread call (max 255)");
+                            RAISE_FAULT();
+                        }
+
+                        Value* oldTop = stackTop;
+                        clearStackSlots(callBase + 1, oldTop);
+                        stackTop = callBase + 1;
+                        for (const auto& arg : args) *stackTop++ = arg;
+
+                        SYNC_IP();
+                        this->stackTop = stackTop;
+                        if (dispatchCall(callee, static_cast<uint8_t>(args.size()), false, ip)) {
+                            LOAD_FRAME();
+                        } else {
+                            REFRESH_FRAME();
+                        }
+                        stackTop = this->stackTop;
+                    }
                     DISPATCH();
                 }
+
+                tail_call_restart:
+                DISPATCH();
 
                 CASE_CODE(RETURN) {
                     {

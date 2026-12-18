@@ -330,13 +330,13 @@ when File.exists("app.log") {
 
 ### DateTime (class)
 
-**Signature**: `DateTime()` | `DateTime(y, m, d)` | `DateTime(y, m, d, h, min, s) -> DateTime`
+**Signature**: `DateTime()` | `DateTime(timestampMs)` | `DateTime(y, m, d)` | `DateTime(y, m, d, h, min, s) -> DateTime`
 
 **Return**: A point in time; no arguments means now
 
-**Tier**: Confirmed
+**Tier**: Confirmed (0-, 3-, and 6-argument forms); Inferred (timestamp overload)
 
-**Notes**: Only 0, 3, or 6 arguments are accepted — anything else throws `TypeError`, and an impossible date throws `ValueError`. `format()` renders in **local** time.
+**Notes**: Accepts 0 arguments for the current time, 1 numeric Unix timestamp in milliseconds, 3 calendar date components, or 6 date/time components. Other argument counts throw `TypeError`; invalid calendar values or unsupported positive timestamps throw `ValueError`. Negative timestamps are retained by `timestamp()`; calendar accessors may throw `ValueError` if the platform cannot convert them to local time. Fractional timestamp milliseconds are truncated toward zero. `format()` renders in **local** time.
 
 **Methods**: `year()` `month()` `day()` `hour()` `minute()` `second()` `weekday()` `timestamp()` (epoch ms) `format(fmt)` (strftime) `diff(other)` (ms) `addMs(n)` `addSeconds(n)` `addDays(n)` `toString()`
 
@@ -345,6 +345,9 @@ when File.exists("app.log") {
 d = DateTime()
 d.format("%Y-%m-%d %H:%M:%S")     # "2026-08-07 01:32:51"
 d.timestamp()                     # epoch milliseconds
+
+fromTimestamp = DateTime(1797573600000)
+fromTimestamp.timestamp()         # 1797573600000
 
 launch = DateTime(2026, 8, 7, 9, 30, 0)
 launch.hour()                     # 9

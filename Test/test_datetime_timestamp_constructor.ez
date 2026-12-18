@@ -1,0 +1,48 @@
+out "=== DateTime timestamp constructor tests ==="
+
+epoch = DateTime(0)
+assert(epoch.timestamp() == 0, "zero milliseconds should represent the Unix epoch")
+
+beforeEpoch = DateTime(-1)
+assert(beforeEpoch.timestamp() == -1, "negative millisecond timestamps should be preserved")
+
+fractional = DateTime(1234.9)
+assert(fractional.timestamp() == 1234,
+    "fractional millisecond timestamps should truncate toward zero")
+negativeFractional = DateTime(-1234.9)
+assert(negativeFractional.timestamp() == -1234,
+    "negative fractional milliseconds should truncate toward zero")
+
+calendarDate = DateTime(2024, 2, 29, 12, 34, 56)
+roundTripped = DateTime(calendarDate.timestamp())
+assert(roundTripped.timestamp() == calendarDate.timestamp(),
+    "a calendar DateTime timestamp should round-trip exactly")
+assert(roundTripped.year() == calendarDate.year()
+    and roundTripped.month() == calendarDate.month()
+    and roundTripped.day() == calendarDate.day()
+    and roundTripped.hour() == calendarDate.hour()
+    and roundTripped.minute() == calendarDate.minute()
+    and roundTripped.second() == calendarDate.second(),
+    "timestamp construction should restore the same local calendar components")
+
+task dynamic(value) {
+    give value
+}
+
+wrongTypeCaught = false
+try {
+    DateTime(dynamic("not a timestamp"))
+} catch (TypeError error) {
+    wrongTypeCaught = true
+}
+assert(wrongTypeCaught, "timestamp constructor should reject nonnumeric inputs")
+
+outOfRangeCaught = false
+try {
+    DateTime(dynamic(9223372036854775807))
+} catch (ValueError error) {
+    outOfRangeCaught = true
+}
+assert(outOfRangeCaught, "timestamps outside the platform calendar range should be rejected")
+
+out "=== DateTime timestamp constructor tests passed ==="

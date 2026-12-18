@@ -16,6 +16,33 @@
 #include <atomic>
 #include <unordered_map>
 #include <memory>
+#include <cmath>
+#include <limits>
+
+namespace {
+
+bool toLocalTime(long long milliseconds, std::tm& result) {
+    long long seconds = milliseconds / 1000;
+    if (milliseconds < 0 && milliseconds % 1000 != 0) {
+        --seconds;
+    }
+
+    const long double wideSeconds = static_cast<long double>(seconds);
+    if (wideSeconds < static_cast<long double>(std::numeric_limits<std::time_t>::lowest())
+        || wideSeconds > static_cast<long double>(std::numeric_limits<std::time_t>::max())) {
+        return false;
+    }
+
+    std::time_t epoch = static_cast<std::time_t>(seconds);
+    const std::tm* local = std::localtime(&epoch);
+    if (local == nullptr) {
+        return false;
+    }
+    result = *local;
+    return true;
+}
+
+}
 
 void registerDateTimeBuiltins(RuntimeContext& interp) {
 
@@ -26,6 +53,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
     //
     //  Usage:
     //    now = DateTime()              # current time
+    //    d   = DateTime(1700000000000) # Unix timestamp in milliseconds
     //    d   = DateTime(2026, 7, 17)   # specific date
     //    d   = DateTime(2026, 7, 17, 14, 30, 0)  # date + time
     //    out d.year()
@@ -35,8 +63,9 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
     auto dtClass = std::make_shared<EZClass>("DateTime");
     CycleCollector::instance().track(dtClass, ValueType::CLASS);
 
-    // DateTime.init(...)  — variadic: 0, 3, or 6 args
+    // DateTime.init(...)  — variadic: 0, 1, 3, or 6 args
     //   0 args: current time
+    //   1 arg: Unix timestamp in milliseconds
     //   3 args: year, month, day
     //   6 args: year, month, day, hour, minute, second
     dtClass->setMethod("init", Value::makeNativeFunction("init", -1,
@@ -49,6 +78,29 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                 auto now = std::chrono::system_clock::now();
                 ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                     now.time_since_epoch()).count();
+            } else if (args.size() == 2) {
+                if (args[1].isInteger()) {
+                    ms = args[1].asInteger();
+                } else if (args[1].isNumber()) {
+                    const double timestamp = args[1].asNumber();
+                    const double limit = std::ldexp(1.0, 63);
+                    if (!std::isfinite(timestamp) || timestamp < -limit || timestamp >= limit) {
+                        interp.throwException("ValueError", "DateTime() timestamp is out of range", 0, "");
+                        return Value();
+                    }
+                    ms = static_cast<long long>(timestamp);
+                } else {
+                    interp.throwException("TypeError", "DateTime() timestamp must be a number", 0, "");
+                    return Value();
+                }
+
+                if (ms >= 0) {
+                    std::tm local{};
+                    if (!toLocalTime(ms, local)) {
+                        interp.throwException("ValueError", "DateTime() timestamp is out of range", 0, "");
+                        return Value();
+                    }
+                }
             } else if (args.size() == 4 || args.size() == 7) {
                 // 3 or 6 args (+ the implicit 'self')
                 // Reject anything that cannot be a plausible date component BEFORE the
@@ -97,7 +149,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                 }
             } else {
                 interp.throwException("TypeError",
-                    "DateTime() expects 0, 3 (year,month,day), or 6 (year,month,day,hour,min,sec) arguments", 0, "");
+                    "DateTime() expects 0, 1 (timestamp in milliseconds), 3 (year,month,day), or 6 (year,month,day,hour,min,sec) arguments", 0, "");
                 return Value();
             }
 
@@ -110,9 +162,12 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
             long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
-            std::time_t t = static_cast<std::time_t>(ms / 1000);
-            std::tm* tm = std::localtime(&t);
-            return Value(static_cast<long long>(tm->tm_year + 1900));
+            std::tm tm{};
+            if (!toLocalTime(ms, tm)) {
+                interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
+                return Value();
+            }
+            return Value(static_cast<long long>(tm.tm_year + 1900));
         }));
 
     // DateTime.month() -> integer (1-12)
@@ -120,9 +175,12 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
             long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
-            std::time_t t = static_cast<std::time_t>(ms / 1000);
-            std::tm* tm = std::localtime(&t);
-            return Value(static_cast<long long>(tm->tm_mon + 1));
+            std::tm tm{};
+            if (!toLocalTime(ms, tm)) {
+                interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
+                return Value();
+            }
+            return Value(static_cast<long long>(tm.tm_mon + 1));
         }));
 
     // DateTime.day() -> integer (1-31)
@@ -130,9 +188,12 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
             long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
-            std::time_t t = static_cast<std::time_t>(ms / 1000);
-            std::tm* tm = std::localtime(&t);
-            return Value(static_cast<long long>(tm->tm_mday));
+            std::tm tm{};
+            if (!toLocalTime(ms, tm)) {
+                interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
+                return Value();
+            }
+            return Value(static_cast<long long>(tm.tm_mday));
         }));
 
     // DateTime.hour() -> integer (0-23)
@@ -140,9 +201,12 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
             long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
-            std::time_t t = static_cast<std::time_t>(ms / 1000);
-            std::tm* tm = std::localtime(&t);
-            return Value(static_cast<long long>(tm->tm_hour));
+            std::tm tm{};
+            if (!toLocalTime(ms, tm)) {
+                interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
+                return Value();
+            }
+            return Value(static_cast<long long>(tm.tm_hour));
         }));
 
     // DateTime.minute() -> integer (0-59)
@@ -150,9 +214,12 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
             long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
-            std::time_t t = static_cast<std::time_t>(ms / 1000);
-            std::tm* tm = std::localtime(&t);
-            return Value(static_cast<long long>(tm->tm_min));
+            std::tm tm{};
+            if (!toLocalTime(ms, tm)) {
+                interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
+                return Value();
+            }
+            return Value(static_cast<long long>(tm.tm_min));
         }));
 
     // DateTime.second() -> integer (0-59)
@@ -160,9 +227,12 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
             long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
-            std::time_t t = static_cast<std::time_t>(ms / 1000);
-            std::tm* tm = std::localtime(&t);
-            return Value(static_cast<long long>(tm->tm_sec));
+            std::tm tm{};
+            if (!toLocalTime(ms, tm)) {
+                interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
+                return Value();
+            }
+            return Value(static_cast<long long>(tm.tm_sec));
         }));
 
     // DateTime.weekday() -> integer (0=Sunday, 6=Saturday)
@@ -170,9 +240,12 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
             long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
-            std::time_t t = static_cast<std::time_t>(ms / 1000);
-            std::tm* tm = std::localtime(&t);
-            return Value(static_cast<long long>(tm->tm_wday));
+            std::tm tm{};
+            if (!toLocalTime(ms, tm)) {
+                interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
+                return Value();
+            }
+            return Value(static_cast<long long>(tm.tm_wday));
         }));
 
     // DateTime.timestamp() -> integer (milliseconds since epoch)
@@ -192,12 +265,15 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                 return Value();
             }
             long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
-            std::time_t t = static_cast<std::time_t>(ms / 1000);
-            std::tm* tm = std::localtime(&t);
+            std::tm tm{};
+            if (!toLocalTime(ms, tm)) {
+                interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
+                return Value();
+            }
 
             std::string fmt = args[1].asString();
             char buf[256];
-            std::strftime(buf, sizeof(buf), fmt.c_str(), tm);
+            std::strftime(buf, sizeof(buf), fmt.c_str(), &tm);
             return Value(std::string(buf));
         }));
 
@@ -271,10 +347,13 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
             long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
-            std::time_t t = static_cast<std::time_t>(ms / 1000);
-            std::tm* tm = std::localtime(&t);
+            std::tm tm{};
+            if (!toLocalTime(ms, tm)) {
+                interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
+                return Value();
+            }
             char buf[64];
-            std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S", tm);
+            std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S", &tm);
             return Value(std::string(buf));
         }));
 

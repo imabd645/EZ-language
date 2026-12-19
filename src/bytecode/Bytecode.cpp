@@ -416,14 +416,19 @@ size_t Chunk::disassembleInstruction(size_t offset, const std::vector<std::strin
         case OpCode::LOAD_CONST:
         case OpCode::LOAD_GLOBAL:
         case OpCode::STORE_GLOBAL:
-        case OpCode::LOAD_PROPERTY:
-        case OpCode::STORE_PROPERTY:
         case OpCode::HAS_GLOBAL:
         case OpCode::GET_METHOD:
-        case OpCode::INTERCEPTED_STORE_PROPERTY:
         case OpCode::RATELIMIT_CHECK:
         case OpCode::GET_CACHED_RESULT:
-        case OpCode::STORE_CACHED_RESULT: {
+        case OpCode::STORE_CACHED_RESULT:
+        // Property ops carry a second u16 operand (inline-cache index) after
+        // the name constant index; the VM reads both via READ_SHORT().
+        case OpCode::LOAD_PROPERTY:
+        case OpCode::STORE_PROPERTY:
+        case OpCode::INTERCEPTED_STORE_PROPERTY: {
+            bool hasIC = (op == OpCode::LOAD_PROPERTY ||
+                          op == OpCode::STORE_PROPERTY ||
+                          op == OpCode::INTERCEPTED_STORE_PROPERTY);
             uint16_t idx = (uint16_t)((code[offset + 1] << 8) | code[offset + 2]);
             std::cout << std::setw(4) << (int)idx;
             if (idx < constants.size()) {
@@ -431,8 +436,12 @@ size_t Chunk::disassembleInstruction(size_t offset, const std::vector<std::strin
                 printConstant(constants[idx]);
                 std::cout << ")";
             }
+            if (hasIC) {
+                uint16_t icIdx = (uint16_t)((code[offset + 3] << 8) | code[offset + 4]);
+                std::cout << " ic=" << (int)icIdx;
+            }
             std::cout << std::endl;
-            return offset + 3;  // opcode + 2 bytes
+            return offset + (hasIC ? 5 : 3);
         }
         
         case OpCode::JUMP:

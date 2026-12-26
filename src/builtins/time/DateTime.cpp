@@ -161,7 +161,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
     dtClass->setMethod("year", Value::makeNativeFunction("year", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             std::tm tm{};
             if (!toLocalTime(ms, tm)) {
                 interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
@@ -174,7 +174,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
     dtClass->setMethod("month", Value::makeNativeFunction("month", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             std::tm tm{};
             if (!toLocalTime(ms, tm)) {
                 interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
@@ -187,7 +187,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
     dtClass->setMethod("day", Value::makeNativeFunction("day", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             std::tm tm{};
             if (!toLocalTime(ms, tm)) {
                 interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
@@ -200,7 +200,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
     dtClass->setMethod("hour", Value::makeNativeFunction("hour", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             std::tm tm{};
             if (!toLocalTime(ms, tm)) {
                 interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
@@ -213,7 +213,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
     dtClass->setMethod("minute", Value::makeNativeFunction("minute", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             std::tm tm{};
             if (!toLocalTime(ms, tm)) {
                 interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
@@ -226,7 +226,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
     dtClass->setMethod("second", Value::makeNativeFunction("second", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             std::tm tm{};
             if (!toLocalTime(ms, tm)) {
                 interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
@@ -239,7 +239,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
     dtClass->setMethod("weekday", Value::makeNativeFunction("weekday", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             std::tm tm{};
             if (!toLocalTime(ms, tm)) {
                 interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
@@ -264,7 +264,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                 interp.throwException("TypeError", "DateTime.format() expects string format", 0, "");
                 return Value();
             }
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             std::tm tm{};
             if (!toLocalTime(ms, tm)) {
                 interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");
@@ -286,8 +286,8 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                 return Value();
             }
             auto other = args[1].asInstance();
-            long long ms1 = static_cast<long long>(instance->getProperty("_ms").asNumber());
-            long long ms2 = static_cast<long long>(other->getProperty("_ms").asNumber());
+            long long ms1 = instance->getProperty("_ms").asInteger();
+            long long ms2 = other->getProperty("_ms").asInteger();
             return Value(ms1 - ms2);
         }));
 
@@ -299,7 +299,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                 interp.throwException("TypeError", "DateTime.addMs() expects number", 0, "");
                 return Value();
             }
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             long long delta = static_cast<long long>(args[1].asNumber());
 
             auto newInst = std::make_shared<EZInstance>(dtClass);
@@ -316,7 +316,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                 interp.throwException("TypeError", "DateTime.addSeconds() expects number", 0, "");
                 return Value();
             }
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             long long delta = static_cast<long long>(args[1].asNumber()) * 1000LL;
 
             auto newInst = std::make_shared<EZInstance>(dtClass);
@@ -333,7 +333,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
                 interp.throwException("TypeError", "DateTime.addDays() expects number", 0, "");
                 return Value();
             }
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             long long delta = static_cast<long long>(args[1].asNumber()) * 86400000LL;
 
             auto newInst = std::make_shared<EZInstance>(dtClass);
@@ -346,7 +346,7 @@ void registerDateTimeBuiltins(RuntimeContext& interp) {
     dtClass->setMethod("toString", Value::makeNativeFunction("toString", 0,
         [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
             auto instance = args[0].asInstance();
-            long long ms = static_cast<long long>(instance->getProperty("_ms").asNumber());
+            long long ms = instance->getProperty("_ms").asInteger();
             std::tm tm{};
             if (!toLocalTime(ms, tm)) {
                 interp.throwException("ValueError", "DateTime value is outside the supported local-time range", 0, "");

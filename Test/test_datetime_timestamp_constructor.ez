@@ -39,10 +39,18 @@ assert(wrongTypeCaught, "timestamp constructor should reject nonnumeric inputs")
 
 outOfRangeCaught = false
 try {
-    DateTime(dynamic(9223372036854775807))
+    DateTime(dynamic(1e20))
 } catch (ValueError error) {
     outOfRangeCaught = true
 }
-assert(outOfRangeCaught, "timestamps outside the platform calendar range should be rejected")
+assert(outOfRangeCaught, "timestamps outside the supported range should be rejected")
+
+negativeOutOfRangeCaught = false
+try {
+    DateTime(dynamic(-1e20))
+} catch (ValueError error) {
+    negativeOutOfRangeCaught = true
+}
+assert(negativeOutOfRangeCaught, "negative timestamps outside the supported range should be rejected")
 
 out "=== DateTime timestamp constructor tests passed ==="

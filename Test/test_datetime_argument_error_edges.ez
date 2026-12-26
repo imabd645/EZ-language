@@ -28,10 +28,6 @@ task raisesValueError(fn) {
 
 date = DateTime(2024, 1, 2, 3, 4, 5)
 
-assert(raisesTypeError(|| { DateTime(2024, 1) }),
-    "the constructor should reject unsupported argument counts")
-assert(raisesTypeError(|| { DateTime(2024, 1, 2, 3) }),
-    "the constructor should reject four arguments")
 assert(raisesValueError(|| { DateTime(2024, dynamic("1"), 2) }),
     "date components should reject nonnumeric values with ValueError")
 

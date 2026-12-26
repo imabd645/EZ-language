@@ -39,7 +39,7 @@ assert(wrongTypeCaught, "timestamp constructor should reject nonnumeric inputs")
 
 outOfRangeCaught = false
 try {
-    DateTime(dynamic(1e20))
+    DateTime(1e20)
 } catch (ValueError error) {
     outOfRangeCaught = true
 }
@@ -47,7 +47,7 @@ assert(outOfRangeCaught, "timestamps outside the supported range should be rejec
 
 negativeOutOfRangeCaught = false
 try {
-    DateTime(dynamic(-1e20))
+    DateTime(-1e20)
 } catch (ValueError error) {
     negativeOutOfRangeCaught = true
 }

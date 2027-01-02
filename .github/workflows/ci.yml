@@ -176,6 +176,12 @@ jobs:
     # reason ("failure marker: !!! TEST FAILED") and deleted the captured
     # output, so a red CI run told you which test failed but never why, and the
     # only way to find out was to reproduce it locally.
+    - name: Run CTest including source and bytecode comparisons
+      run: ctest --test-dir build --output-on-failure --timeout 90
+
+    - name: Check bytecode compatibility and verifier diagnostics
+      run: python Test/test_bytecode_verifier.py build/ez.exe
+
     - name: Run test suite
       shell: pwsh
       env:
@@ -230,6 +236,15 @@ jobs:
         echo 'out "hello from CI"' > smoke.ez
         ./build/ez smoke.ez
 
+    - name: Run CTest including source and bytecode comparisons
+      run: ctest --test-dir build --output-on-failure --timeout 90
+
+    - name: Check bytecode compatibility and verifier diagnostics
+      run: python3 Test/test_bytecode_verifier.py build/ez
+
+    - name: Verify nonblocking file operations on a FIFO
+      run: sh Test/posix/file_async_nonblocking.sh build/ez
+
     - name: Run test suite
       shell: pwsh
       run: ./scripts/run_tests.ps1 -IncludeHandwritten -TimeoutSec 60
@@ -278,6 +293,12 @@ jobs:
       run: |
         echo 'out "hello from CI"' > smoke.ez
         ./build/ez smoke.ez
+
+    - name: Run CTest including source and bytecode comparisons
+      run: ctest --test-dir build --output-on-failure --timeout 90
+
+    - name: Check bytecode compatibility and verifier diagnostics
+      run: python3 Test/test_bytecode_verifier.py build/ez
 
     - name: Run test suite
       shell: pwsh

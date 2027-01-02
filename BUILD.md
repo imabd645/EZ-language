@@ -131,7 +131,15 @@ available according to the bundling workflow.
 
 ## Testing
 
-Run focused tests with the freshly built executable:
+Run the Windows regression checks from the repository root in PowerShell 7.
+
+```powershell
+ctest --test-dir build --output-on-failure
+python Test/test_bytecode_verifier.py build/ez.exe
+.\scripts\run_tests.ps1 -IncludeHandwritten -TimeoutSec 60
+```
+
+Run focused tests with the freshly built executable.
 
 ```powershell
 .\build\ez.exe Test\test_builtin.ez

@@ -41,13 +41,24 @@ def version(executable, flag="--version"):
 
 def runtimes(args, directory):
     ez = args.ez.resolve()
-    source = HERE / "workloads.ez"
+    source = HERE / ("index_reads.ez" if args.index_reads else "workloads.ez")
     copy = directory / source.name
     shutil.copyfile(source, copy)
     subprocess.run([ez, copy, "--compile"], check=True, timeout=TIMEOUT)
+    bytecode = copy.with_suffix(".ezc")
+    if args.index_reads:
+        count = str(args.index_reads)
+        commands = {"EZ": [ez, source, count], "EZC": [ez, bytecode, count]}
+        versions = [version(ez), f"{count} iterations"]
+        if args.compare_ez:
+            other = args.compare_ez.resolve()
+            commands["Baseline EZ"] = [other, source, count]
+            commands["Baseline EZC"] = [other, bytecode, count]
+            versions.append("Baseline " + version(other))
+        return commands, versions
     commands = {
         "EZ": [ez, source],
-        "EZC": [ez, copy.with_suffix(".ezc")],
+        "EZC": [ez, bytecode],
         "Python": [sys.executable, HERE / "workloads.py"],
     }
     versions = [version(ez), platform.python_implementation() + " " + platform.python_version()]
@@ -88,7 +99,7 @@ def memory_run(command):
     return proc.returncode, stdout, stderr, peak / 2**20 if peak else None
 
 
-def run(command, case, memory=False):
+def run(command, case, expected, memory=False):
     command = [*command, case]
     if memory:
         status, stdout, stderr, value = memory_run(command)
@@ -97,8 +108,8 @@ def run(command, case, memory=False):
         result = subprocess.run(command, capture_output=True, timeout=TIMEOUT)
         value = (time.perf_counter_ns() - start) / 1e6
         status, stdout, stderr = result.returncode, result.stdout, result.stderr
-    if status or stdout.strip() != str(EXPECTED[case]).encode():
-        raise RuntimeError(f"{command} expected {EXPECTED[case]}, got {stdout!r} "
+    if status or stdout.strip() != str(expected).encode():
+        raise RuntimeError(f"{command} expected {expected}, got {stdout!r} "
                            f"(exit {status})\n{stderr.decode(errors='replace')}")
     return value
 
@@ -106,16 +117,19 @@ def run(command, case, memory=False):
 def measure(args, directory):
     commands, versions = runtimes(args, directory)
     print(", ".join(versions), flush=True)
-    jobs = [(case, name) for case in EXPECTED for name in commands
+    checks = EXPECTED
+    if args.index_reads:
+        checks = dict.fromkeys(("local", "array", "short_key", "long_key"), 7 * args.index_reads)
+    jobs = [(case, name) for case in checks for name in commands
             if (case, name) != ("workers", "Lua")]
-    results = {case: {} for case in EXPECTED}
+    results = {case: {} for case in checks}
     for case, name in jobs:
         results[case][name] = {"samples_ms": []}
     rng = random.Random(570)
     for index in range(args.warmups + args.runs):
         rng.shuffle(jobs)
         for case, name in jobs:
-            elapsed = run(commands[name], case)
+            elapsed = run(commands[name], case, checks[case])
             if index >= args.warmups:
                 results[case][name]["samples_ms"].append(elapsed)
         print(f"Completed round {index + 1} of {args.warmups + args.runs}", flush=True)
@@ -125,7 +139,7 @@ def measure(args, directory):
         cell = results[case][name]
         cell["median_ms"] = statistics.median(cell["samples_ms"])
         if psutil:
-            cell["peak_mib"] = run(commands[name], case, memory=True)
+            cell["peak_mib"] = run(commands[name], case, checks[case], memory=True)
     return {
         "system": f"{platform.system()} {platform.release()} {platform.machine()}, "
                   f"{os.cpu_count()} logical CPUs",
@@ -159,12 +173,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ez", type=Path, default=BUILD / ("ez.exe" if os.name == "nt" else "ez"))
     parser.add_argument("--lua", help="Lua interpreter path")
+    parser.add_argument("--index-reads", type=int, metavar="N",
+                        help="run only the EZ index controls with N reads per loop")
+    parser.add_argument("--compare-ez", type=Path,
+                        help="interleave a baseline interpreter for --index-reads")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--output", type=Path, default=BUILD / "benchmarks")
     args = parser.parse_args()
     if args.runs < 1 or args.warmups < 0:
         parser.error("runs must be positive and warmups must be nonnegative")
+    if args.index_reads is not None and args.index_reads < 1:
+        parser.error("--index-reads must be positive")
+    if args.compare_ez and (not args.index_reads or not args.compare_ez.is_file()):
+        parser.error("--compare-ez requires an existing interpreter and --index-reads")
     if not args.ez.is_file():
         parser.error(f"Missing {args.ez}. Use --ez to select an existing interpreter.")
     with tempfile.TemporaryDirectory() as directory:

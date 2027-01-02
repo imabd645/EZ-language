@@ -1,0 +1,22 @@
+# The element must survive releasing the last reference to its parent.
+task temporary() { give [[42]] }
+assert(temporary()[0][0] == 42, "temporary nested array")
+itemsList = [nil, 7, 9]
+assert(itemsList[0] == nil, "an in-bounds nil is a valid result")
+assert(itemsList[2] == 9, "last element")
+assert(itemsList[1.75] == 7, "fractional indices truncate")
+series = range(10, 0, -2)
+assert(series[4] == 2, "lazy range at its last element")
+
+task rejects(data, position) {
+    try { result = data[position] } catch e { give true }
+    give false
+}
+
+assert(rejects([], 0), "empty array")
+assert(rejects(itemsList, -1), "negative index")
+assert(rejects(itemsList, 3), "past the last element")
+assert(rejects(itemsList, "0"), "invalid index type")
+assert(rejects(series, 5), "past the end of a lazy range")
+assert(itemsList[1] == 7, "stack recovery after a caught error")
+out "PASS array index reads"

@@ -1,0 +1,24 @@
+# Match the work in each loop except for the indexed read.
+task measure(n, mode) {
+    itemsList = [7]
+    table = {"k": 7, "this-key-exceeds-inline-storage": 7}
+    shortKey = "k"
+    longKey = "this-key-exceeds-inline-storage"
+    item = 7
+    total = 0
+    when mode == "local" {
+        repeat i = 1 to n { total += item }
+    }
+    when mode == "array" {
+        repeat i = 1 to n { total += itemsList[0] }
+    }
+    when mode == "short_key" {
+        repeat i = 1 to n { total += table[shortKey] }
+    }
+    when mode == "long_key" {
+        repeat i = 1 to n { total += table[longKey] }
+    }
+    give total
+}
+
+out measure(num(argv[0]), argv[1])

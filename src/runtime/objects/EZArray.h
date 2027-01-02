@@ -85,15 +85,21 @@ public:
         std::shared_lock<std::shared_mutex> lk(array_mutex);
         return rangeBacked ? rangeCount : elements.size();
     }
-    bool tryGet(size_t index, Value& value) const {
+    // Report the length from the same snapshot as the failed read, even if
+    // another worker resizes the array before the VM constructs its error.
+    bool tryGet(uint64_t index, Value& value, size_t* sizeOnMiss = nullptr) const {
         std::shared_lock<std::shared_mutex> lk(array_mutex);
-        if (rangeBacked) {
-            if (index >= rangeCount) return false;
-            value = Value(ezarith::wrapRangeValue(rangeStart, rangeStep, index));
-            return true;
+        const size_t length = rangeBacked ? rangeCount : elements.size();
+        if (index >= length) {
+            if (sizeOnMiss) *sizeOnMiss = length;
+            return false;
         }
-        if (index >= elements.size()) return false;
-        value = elements[index];
+        const auto offset = static_cast<size_t>(index);
+        if (rangeBacked) {
+            value = Value(ezarith::wrapRangeValue(rangeStart, rangeStep, offset));
+        } else {
+            value = elements[offset];
+        }
         return true;
     }
     bool empty() const { 

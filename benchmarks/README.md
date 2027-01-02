@@ -37,6 +37,21 @@ quickly, use `--runs 1 --warmups 0`.
 | serial | Sum 1 through 250,000 four times in sequence. |
 | workers | Run the same four sums in separate threads and collect the results. |
 
+## Indexed read controls
+
+Save the baseline executable alongside the new one before rebuilding. For
+example, with two compatible EZ builds sharing the same bytecode format, run
+
+```powershell
+python benchmarks/run.py --index-reads 500000 --compare-ez build/ez-before-index.exe --output build/benchmarks/index
+```
+
+Each loop adds 7 from a local variable, an array, a short dictionary key or
+a long dictionary key. The runner interleaves both executables and checks the
+sum against seven times the iteration count. Both use the same saved bytecode.
+Omit `--compare-ez` for a single build. Repeat with different iteration counts
+to distinguish launch overhead from the cost of each read.
+
 ## Reading the results
 
 Each round shuffles runtime and workload pairs with a reproducible seed.

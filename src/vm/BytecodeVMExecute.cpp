@@ -4443,10 +4443,15 @@ void BytecodeVM::doIndexGet() {
         return;
     }
     if (obj.isArray()) {
-        auto& arr = obj.asArray();
-        long long i = idx.asInteger();
-        if (!checkBounds(i, arr.size(), "array")) return;
-        push(arr[i]);
+        const long long i = idx.asInteger();
+        Value item;
+        size_t length;
+        // Negative indices convert to large unsigned offsets and miss too.
+        if (!obj.asArray().tryGet(static_cast<uint64_t>(i), item, &length)) {
+            checkBounds(i, length, "array");
+            return;
+        }
+        push(item);
     } else if (obj.isTuple()) {
         auto& tup = obj.asTuple();
         long long i = idx.asInteger();

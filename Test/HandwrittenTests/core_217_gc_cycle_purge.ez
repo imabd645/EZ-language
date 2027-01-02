@@ -1,0 +1,22 @@
+# Reachable cycles must survive while unreachable cycles disappear in one pass.
+task discardCycles() {
+    repeat i = 1 to 80 {
+        abandoned = []
+        push(abandoned, abandoned)
+    }
+}
+
+kept = [42]
+push(kept, kept)
+gc_collect()
+baseline = gc_tracked()
+collectedBefore = gc_cycles_collected()
+discardCycles()
+gc_collect()
+afterFirst = gc_tracked()
+assert(gc_cycles_collected() >= collectedBefore + 80, "unreachable cycles were broken")
+assert(kept[1][0] == 42, "reachable cycle survived collection")
+assert(afterFirst == baseline, "a single collection must remove dead entries")
+gc_collect()
+assert(gc_tracked() == afterFirst, "a second collection should find no stale entries")
+out "PASS cycle purge"

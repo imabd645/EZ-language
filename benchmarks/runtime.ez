@@ -1,0 +1,49 @@
+# Compare memory and call behavior on the same VM workloads.
+task discardCycles() {
+    repeat i = 1 to 2000 {
+        temporary = []
+        push(temporary, temporary)
+    }
+}
+
+task cycles() {
+    gc_collect()
+    startCount = gc_cycles_collected()
+    repeat batch = 1 to 50 {
+        discardCycles()
+        gc_collect()
+    }
+    give gc_cycles_collected() - startCount
+}
+
+task transientStrings() {
+    parts = ["temporary-value-", ""]
+    last = ""
+    repeat i = 1 to 150000 {
+        parts[1] = str(i)
+        last = join(parts, "")
+    }
+    give last
+}
+
+task fib(n) {
+    when n < 2 { give n }
+    give fib(n - 1) + fib(n - 2)
+}
+
+model Counter {
+    init() { self.value = 0 }
+    task add(n) { self.value = self.value + n }
+}
+
+task methods() {
+    counter = Counter()
+    repeat i = 1 to 500000 { counter.add(i) }
+    give counter.value
+}
+
+name = argv[0]
+when name == "cycles" { out cycles() }
+when name == "transient" { out transientStrings() }
+when name == "recursion" { out fib(28) }
+when name == "methods" { out methods() }

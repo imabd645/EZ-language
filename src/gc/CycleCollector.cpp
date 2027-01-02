@@ -305,8 +305,7 @@ std::vector<size_t> CycleCollector::phase3_findGarbage(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Phase 4: Break outgoing refs on garbage objects. shared_ptr destructors
-//          will fire as our local 'live' copies drop at end of collect_locked().
+// Phase 4: Break outgoing refs while the caller keeps every candidate alive.
 // ─────────────────────────────────────────────────────────────────────────────
 void CycleCollector::phase4_breakCycles(
     const std::vector<std::shared_ptr<void>>& live,
@@ -317,11 +316,10 @@ void CycleCollector::phase4_breakCycles(
         clearObject(live[idx], types[idx]);
         cyclesCollected_++;
     }
-    // live[] drops here → destructors fire where refcount reaches zero.
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// collect_locked — run full collection. Caller must hold mutex_.
+// Scan a generation. Caller must hold mutex_.
 // ─────────────────────────────────────────────────────────────────────────────
 void CycleCollector::collect_internal(std::vector<TrackedObject>& candidates, bool is_major) {
     phase1_purgeExpired(candidates);
@@ -336,7 +334,9 @@ void CycleCollector::collect_internal(std::vector<TrackedObject>& candidates, bo
     auto garbage = phase3_findGarbage(live, types, adjustedRC, ptrToIdx);
     phase4_breakCycles(live, types, garbage);
     
-    // Purge the expired entries resulting from phase4 broken cycles
+    // Drop our strong references first. Otherwise even a broken cycle still
+    // looks live during the purge and gets promoted as a survivor.
+    live.clear();
     phase1_purgeExpired(candidates);
 }
 

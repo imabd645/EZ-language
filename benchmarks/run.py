@@ -20,6 +20,12 @@ except ImportError:
 HERE = Path(__file__).resolve().parent
 BUILD = HERE.parent / "build"
 TIMEOUT = 30
+RUNTIME_CHECKS = {
+    "cycles": 100000,
+    "transient": "temporary-value-150000",
+    "recursion": 317811,
+    "methods": 125000250000,
+}
 STRING_CHECKS = {
     "convert": 300000,
     "append": 600000,
@@ -53,11 +59,13 @@ def runtimes(args, directory):
         source = HERE / "index_reads.ez"
     elif args.strings:
         source = HERE / "strings.ez"
+    elif args.runtime:
+        source = HERE / "runtime.ez"
     copy = directory / source.name
     shutil.copyfile(source, copy)
     subprocess.run([ez, copy, "--compile"], check=True, timeout=TIMEOUT)
     bytecode = copy.with_suffix(".ezc")
-    if args.index_reads or args.strings:
+    if args.index_reads or args.strings or args.runtime:
         params = [str(args.index_reads)] if args.index_reads else []
         commands = {"EZ": [ez, source, *params], "EZC": [ez, bytecode, *params]}
         versions = [version(ez)]
@@ -135,6 +143,8 @@ def measure(args, directory):
         checks = dict.fromkeys(("local", "array", "short_key", "long_key"), 7 * args.index_reads)
     elif args.strings:
         checks = STRING_CHECKS
+    elif args.runtime:
+        checks = RUNTIME_CHECKS
     jobs = [(case, name) for case in checks for name in commands
             if (case, name) != ("workers", "Lua")]
     results = {case: {} for case in checks}
@@ -193,6 +203,8 @@ def main():
                           help="run only the EZ index controls with N reads per loop")
     controls.add_argument("--strings", action="store_true",
                           help="measure string conversion, array appends and joins")
+    controls.add_argument("--runtime", action="store_true",
+                          help="measure cycle collection, temporary strings and calls")
     parser.add_argument("--compare-ez", type=Path,
                         help="interleave a baseline interpreter for an EZ control suite")
     parser.add_argument("--runs", type=int, default=5)
@@ -203,8 +215,9 @@ def main():
         parser.error("runs must be positive and warmups must be nonnegative")
     if args.index_reads is not None and args.index_reads < 1:
         parser.error("--index-reads must be positive")
-    if args.compare_ez and (not (args.index_reads or args.strings) or not args.compare_ez.is_file()):
-        parser.error("--compare-ez requires an existing interpreter and --index-reads or --strings")
+    if args.compare_ez and (not (args.index_reads or args.strings or args.runtime)
+                            or not args.compare_ez.is_file()):
+        parser.error("--compare-ez requires an existing interpreter and a control suite")
     if not args.ez.is_file():
         parser.error(f"Missing {args.ez}. Use --ez to select an existing interpreter.")
     with tempfile.TemporaryDirectory() as directory:

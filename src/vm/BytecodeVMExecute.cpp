@@ -3560,6 +3560,13 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             
                             SYNC_IP();
                             if (isGenuineMethod) {
+                                // dispatchCall counts self in its one-byte argument count.
+                                // Reject overflow before moving any stack slots.
+                                if (argCount == 255) {
+                                    this->stackTop = stackTop;
+                                    runtimeError("Too many arguments to method call (max 254)");
+                                    RAISE_FAULT();
+                                }
                                 for (int i = (int)argCount; i >= 0; --i) {
                                     start[i + 1] = std::move(start[i]);
                                 }
@@ -3831,17 +3838,16 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
         // Current stack: [..., BoundMethod, arg0, arg1, ..., argN-1]
         // Required stack: [..., method,      receiver, arg0, arg1, ..., argN-1]
         
-        // Grow the stack by 1 to make room for the extra parameter
-        push(Value()); 
-        
-        Value* calleePtr = stackTop - argCount - 2;
-        
         // dispatchCall takes a uint8_t argCount, so argCount+1 would wrap to 0 at
         // 255 args and silently drop every argument.
         if (argCount >= 255) {
             runtimeError("Too many arguments to method call (max 254)");
             return false;
         }
+
+        // Grow the stack only after validating the argument count.
+        push(Value());
+        Value* calleePtr = stackTop - argCount - 2;
 
         // Shift existing arguments to the right
         for (Value* p = stackTop - 1; p > calleePtr + 1; --p) {

@@ -12,10 +12,39 @@
 #include <mutex>
 #include <cstdint>
 #include <stdexcept>
-#include <string>
+
+#if defined(__MINGW32__) && defined(_GLIBCXX_USE_PTHREAD_RWLOCK_T)
+#include <pthread.h>
+#include <system_error>
+
+// With winpthreads, a default std::shared_mutex starts with a lazy
+// PTHREAD_RWLOCK_INITIALIZER. Two workers can be the first users of a
+// freshly published array. Initialize its lock before either can see it
+// and release the winpthreads resources when the array dies.
+class EZArrayMutex {
+    pthread_rwlock_t mutex;
+
+    static void check(int error) {
+        if (error) throw std::system_error(error, std::generic_category());
+    }
+
+public:
+    EZArrayMutex() { check(pthread_rwlock_init(&mutex, nullptr)); }
+    ~EZArrayMutex() { pthread_rwlock_destroy(&mutex); }
+    EZArrayMutex(const EZArrayMutex&) = delete;
+    EZArrayMutex& operator=(const EZArrayMutex&) = delete;
+
+    void lock() { check(pthread_rwlock_wrlock(&mutex)); }
+    void lock_shared() { check(pthread_rwlock_rdlock(&mutex)); }
+    void unlock() noexcept { pthread_rwlock_unlock(&mutex); }
+    void unlock_shared() noexcept { unlock(); }
+};
+#else
+using EZArrayMutex = std::shared_mutex;
+#endif
 
 struct EZArray {
-    mutable std::shared_mutex array_mutex;
+    mutable EZArrayMutex array_mutex;
 
 private:
     std::vector<Value> elements;
@@ -76,19 +105,19 @@ public:
     }
 
     void traverse(const ValueVisitor& visit) const {
-        std::shared_lock<std::shared_mutex> lk(array_mutex);
+        std::shared_lock<EZArrayMutex> lk(array_mutex);
         if (rangeBacked) return;
         for (const Value& v : elements) visit(v);
     }
 
     size_t size() const { 
-        std::shared_lock<std::shared_mutex> lk(array_mutex);
+        std::shared_lock<EZArrayMutex> lk(array_mutex);
         return rangeBacked ? rangeCount : elements.size();
     }
     // Report the length from the same snapshot as the failed read, even if
     // another worker resizes the array before the VM constructs its error.
     bool tryGet(uint64_t index, Value& value, size_t* sizeOnMiss = nullptr) const {
-        std::shared_lock<std::shared_mutex> lk(array_mutex);
+        std::shared_lock<EZArrayMutex> lk(array_mutex);
         const size_t length = rangeBacked ? rangeCount : elements.size();
         if (index >= length) {
             if (sizeOnMiss) *sizeOnMiss = length;
@@ -103,18 +132,18 @@ public:
         return true;
     }
     bool empty() const { 
-        std::shared_lock<std::shared_mutex> lk(array_mutex);
+        std::shared_lock<EZArrayMutex> lk(array_mutex);
         return rangeBacked ? rangeCount == 0 : elements.empty();
     }
     void push_back(const Value& v) { 
-        std::unique_lock<std::shared_mutex> lk(array_mutex);
+        std::unique_lock<EZArrayMutex> lk(array_mutex);
         materializeLocked();
         elements.push_back(v); 
     }
     // Return the exact element removed under the writer lock. A nil element
     // is a successful pop, so signal exhaustion separately.
     bool tryPop(Value& result) {
-        std::unique_lock<std::shared_mutex> lk(array_mutex);
+        std::unique_lock<EZArrayMutex> lk(array_mutex);
         if (rangeBacked) {
             if (rangeCount == 0) return false;
             result = Value(ezarith::wrapRangeValue(rangeStart, rangeStep, --rangeCount));
@@ -132,7 +161,7 @@ public:
         return true;
     }
     void resize(size_t newSize) { 
-        std::unique_lock<std::shared_mutex> lk(array_mutex);
+        std::unique_lock<EZArrayMutex> lk(array_mutex);
         if (rangeBacked && newSize <= rangeCount) {
             rangeCount = newSize;
             return;
@@ -141,7 +170,7 @@ public:
         elements.resize(newSize); 
     }
     Value back() const { 
-        std::shared_lock<std::shared_mutex> lk(array_mutex);
+        std::shared_lock<EZArrayMutex> lk(array_mutex);
         if (rangeBacked) {
             if (rangeCount == 0) return Value();
             return Value(ezarith::wrapRangeValue(
@@ -150,7 +179,7 @@ public:
         return elements.empty() ? Value() : elements.back();
     }
     Value operator[](size_t i) const { 
-        std::shared_lock<std::shared_mutex> lk(array_mutex);
+        std::shared_lock<EZArrayMutex> lk(array_mutex);
         if (rangeBacked) {
             if (i >= rangeCount) return Value();
             return Value(ezarith::wrapRangeValue(rangeStart, rangeStep, i));
@@ -159,23 +188,23 @@ public:
         return elements[i]; 
     }
     void set(size_t i, const Value& v) {
-        std::unique_lock<std::shared_mutex> lk(array_mutex);
+        std::unique_lock<EZArrayMutex> lk(array_mutex);
         materializeLocked();
         if (i < elements.size()) elements[i] = v;
     }
     void erase(size_t index) { 
-        std::unique_lock<std::shared_mutex> lk(array_mutex);
+        std::unique_lock<EZArrayMutex> lk(array_mutex);
         materializeLocked();
         if(index < elements.size()) elements.erase(elements.begin() + index); 
     }
     void insert(size_t index, const Value& v) { 
-        std::unique_lock<std::shared_mutex> lk(array_mutex);
+        std::unique_lock<EZArrayMutex> lk(array_mutex);
         materializeLocked();
         if(index <= elements.size()) elements.insert(elements.begin() + index, v); 
     }
 
     std::vector<Value> getElementsCopy() const {
-        std::shared_lock<std::shared_mutex> lk(array_mutex);
+        std::shared_lock<EZArrayMutex> lk(array_mutex);
         if (rangeBacked) {
             checkMaterializableLocked();
             std::vector<Value> copy;
@@ -191,13 +220,13 @@ public:
     
     template<typename Func>
     void modifyElements(Func&& func) {
-        std::unique_lock<std::shared_mutex> lk(array_mutex);
+        std::unique_lock<EZArrayMutex> lk(array_mutex);
         materializeLocked();
         func(elements);
     }
 
     bool isRange() const {
-        std::shared_lock<std::shared_mutex> lk(array_mutex);
+        std::shared_lock<EZArrayMutex> lk(array_mutex);
         return rangeBacked;
     }
 

@@ -1,0 +1,14 @@
+# A computed jump must never skip destruction of the handler's Value copies.
+task showArray() { out [] }
+task walkArray() { get item in [1, 2, 3] { } }
+
+showArray()
+walkArray()
+gc_collect()
+before = gc_tracked()
+repeat i = 1 to 12 { showArray() }
+gc_collect()
+assert(gc_tracked() <= before + 1, "print released array temporaries")
+repeat i = 1 to 12 { walkArray() }
+gc_collect()
+assert(gc_tracked() <= before + 1, "iteration released array temporaries")

@@ -162,11 +162,6 @@ using ezarith::wrapSub;
 using ezarith::wrapMul;
 using ezarith::wrapNeg;
 
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wjump-misses-init"
-#endif
-
 // iter() and next() run as ordinary frames and their return value is used directly.
 // An `async task` returns a future instead, which the loop would take for an item
 // (and never see StopIteration), so reject it up front with a clear message.
@@ -446,6 +441,8 @@ void BytecodeVM::run(size_t targetFrameCount) {
 // the switch dispatch.
 #define RAISE_FAULT() goto handle_vm_fault
 
+    // Use a normal goto here when leaving a handler with live C++ objects.
+    // GCC computed goto (DISPATCH) skips destructors, leaking Value references.
     dispatch_start:
     try {
         INTERPRET_LOOP {
@@ -747,7 +744,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                         SYNC_IP();
                                         if (!dispatchCall(stackTop[-2], 1)) return;
                                         LOAD_FRAME();
-                                        DISPATCH();
+                                        goto dispatch_start;
                                     }
                                     SYNC_IP();
                                     throwException("AttributeError",
@@ -818,7 +815,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                     SYNC_IP();
                                     if (!dispatchCall(stackTop[-3], 2)) return;
                                     LOAD_FRAME();
-                                    DISPATCH();
+                                    goto dispatch_start;
                                 }
                                 SYNC_IP();
                                 runtimeError("Static property or method '" + propName + "' does not exist on class '" + klass->name + "'");
@@ -902,7 +899,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                     SYNC_IP();
                                     if (!dispatchCall(stackTop[-3], 2)) return;
                                     LOAD_FRAME();
-                                    DISPATCH();
+                                    goto dispatch_start;
                                 }
                             }
                             ICCacheEntry* ic = inlineCache(icIdx);
@@ -979,7 +976,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                     SYNC_IP();
                                     if (!dispatchCall(stackTop[-3], 2)) return;
                                     LOAD_FRAME();
-                                    DISPATCH();
+                                    goto dispatch_start;
                                 }
                             }
 
@@ -2542,7 +2539,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             "\n  Hint: `get x in y` needs an array, tuple, dictionary, string, range, enum, or model with iter().");
                         RAISE_FAULT();
                     }
-                    DISPATCH();
+                    goto dispatch_start;
                 }
                 CASE_CODE(MAKE_DICT_ITERATOR) {
                     Value value = *(--stackTop);
@@ -2569,7 +2566,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             "expected a dictionary or enum, got a " + value.typeName() + " value");
                         RAISE_FAULT();
                     }
-                    DISPATCH();
+                    goto dispatch_start;
                 }
                 CASE_CODE(ITER_NEXT_VALUE) {
                     uint32_t exitOffset = READ_INT();
@@ -2592,7 +2589,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             throwException("RuntimeError", "dictionary changed during iteration");
                             RAISE_FAULT();
                         }
-                        DISPATCH();
+                        goto dispatch_start;
                     }
                     Value value = top;
                     if (value.isInstance()) {
@@ -2629,7 +2626,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         throwException("TypeError", "iter() must return an iterator with next()");
                         RAISE_FAULT();
                     }
-                    DISPATCH();
+                    goto dispatch_start;
                 }
                 CASE_CODE(ITER_CHECK_DONE) {
                     uint32_t offset = READ_INT();
@@ -3450,7 +3447,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             storeGlobalSlot(result);
                         }
                     }
-                    DISPATCH();
+                    goto dispatch_start;
                 }
 
                 CASE_CODE(PRINT_STR) {
@@ -3512,7 +3509,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         --stackTop;
                         std::cout << v.toString() << "\n";
                     }
-                    DISPATCH();
+                    goto dispatch_start;
                 }
 
                 CASE_CODE(INVOKE_METHOD) {
@@ -4563,10 +4560,6 @@ void BytecodeVM::doGreaterEq() {
     runtimeError("'>=' operands must be numbers or strings");
 }
 void BytecodeVM::doNot() { push(Value(!pop().isTruthy())); }
-
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
 
 // ============================================================================
 // Error Handling

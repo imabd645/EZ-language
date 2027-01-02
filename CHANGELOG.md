@@ -8,6 +8,32 @@ Until then, minor versions may include breaking changes.
 
 ## [Unreleased]
 
+## [5.7.1] - 2027-01-02
+
+Read the [release notes](docs/release-notes-v5.7.1.md), the
+[history since v5.7.0](docs/changes-from-v5.7.0.md) and the
+[comparison with 5.7.0](benchmarks/comparison-v5.7.1.md).
+
+### Fixed
+- Array reads check bounds and fetch the value under one lock. Concurrent
+  `pop()` and `remove()` calls return the element each call removed. An
+  `insert()` at a position invalidated by a resize now reports an error.
+- Fixed a race when MinGW workers first accessed a shared array.
+- Direct and bound methods reject 255 explicit arguments. Previously,
+  adding `self` could wrap the argument count to zero.
+- Cycle collection drops expired entries in the same pass. The main thread
+  bounds its string cache and releases the keys of expired strings.
+
+### Changed
+- The VM reuses storage for builtin arguments and avoids unnecessary copies
+  in closures, method calls, dictionary lookups and `join()`.
+- Array literals take their elements directly from the VM stack. The last
+  `pop()` releases buffers with capacity for at least 4,096 elements.
+
+### Added
+- Added 14 regression tests and a benchmark runner for source and saved
+  bytecode. The bytecode format remains EZC6.
+
 ## [5.7.0] - 2027-01-02
 
 Read the [release notes](docs/release-notes-v5.7.0.md) and
@@ -145,7 +171,8 @@ Pre-4.0 history predates this changelog and is not fully itemized here. Highligh
 
 For full commit-level detail on any version, see the [commit history](https://github.com/imabd645/EZ-language/commits/main).
 
-[Unreleased]: https://github.com/imabd645/EZ-language/compare/v5.7.0...main
+[Unreleased]: https://github.com/imabd645/EZ-language/compare/v5.7.1...main
+[5.7.1]: https://github.com/imabd645/EZ-language/compare/v5.7.0...v5.7.1
 [5.7.0]: https://github.com/imabd645/EZ-language/compare/v5.6.0...v5.7.0
 [5.6.0]: https://github.com/imabd645/EZ-language/compare/v5.5.1...v5.6.0
 [5.5.1]: https://github.com/imabd645/EZ-language/compare/v5.5.0...v5.5.1

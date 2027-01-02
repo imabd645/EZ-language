@@ -1,9 +1,15 @@
-# EZ roadmap after 5.7.0
+# EZ roadmap after 5.7.1
 
 The execution engine for this plan is the bytecode VM. The milestones below
 are proposed priorities. Each change needs its own evidence before release.
 
-## 5.8.0 candidate work on VM performance and bytecode reliability
+## VM performance and bytecode reliability
+
+[EZ 5.7.1](release-notes-v5.7.1.md) includes the runtime changes below.
+The [version comparison](../benchmarks/comparison-v5.7.1.md) measures their
+combined effect. Candidates for 5.8.0 include profiling lock contention,
+testing repeated array refills, reducing worker startup costs and expanding
+bytecode compatibility checks.
 
 ### 1. Establish the baseline (complete)
 

@@ -81,29 +81,33 @@ while true {
 m = mutex()
 counter = 0
 
-lock(m, lambda() {
+lock(m, || {
     counter = counter + 1
 })
+out counter  # 1
 ```
 
 ---
 
-## 4. 🛡️ Native Thread-Safe Data Structures
+## 4. 🛡️ Sharing arrays and dictionaries
 
-One of EZ's most powerful concurrency features is **fine-grained object-level locking**. 
+EZ protects individual array and dictionary operations with per-object locks.
+In EZ 5.7.1 an array read checks the index and fetches the value under one
+lock. A successful `pop()` or `remove()` returns the exact element that call
+removed. If another worker shortens the array before `insert()` gets the
+lock, an invalid position raises an error.
 
-You do **not** need a `mutex` to safely share `Arrays` or `Dictionaries` across multiple threads! All core composite operations (`push()`, `pop()`, reading/writing indexes) are automatically protected by highly optimized read-write locks (`std::shared_mutex` under the hood) per object.
+Another worker can run between two calls. For example, `len(items) > 0`
+doesn't guarantee that a later `pop(items)` will succeed. If you need a
+check and an update to happen together, have every worker use the same
+mutex around the whole operation.
 
 ```ez
-sharedData = {}
-sharedArray = []
-
-// Spawn 100 threads that all safely mutate the SAME array simultaneously
-repeat i = 1 to 100 {
-    spawn(lambda() {
-        sharedData[str(i)] = i
-        push(sharedArray, i)
-    })
-}
-// This will never segfault or corrupt data in EZ!
+items = [1, 2, 3]
+guard = mutex()
+lock(guard, || {
+    when len(items) > 0 {
+        out pop(items)  # 3
+    }
+})
 ```

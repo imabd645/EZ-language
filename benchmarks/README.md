@@ -1,5 +1,9 @@
 # EZ VM benchmarks
 
+See the [5.7.0 to 5.7.1 comparison](comparison-v5.7.1.md) for measurements
+of both versions on the same workloads. The tables below compare individual
+development builds to isolate the effects of specific changes.
+
 Run from the repository root using Python 3.9+ and an existing EZ build.
 
 ```powershell

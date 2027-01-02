@@ -77,6 +77,10 @@ All keywords are reserved and cannot be used as identifiers.
 | `implements` | Interface implementation |
 | `enum` | Named integer constants (`enum Color { RED, GREEN }`), read as `Color.RED` |
 
+An instance method call can supply up to **254 explicit arguments**. The VM
+reserves one of its 255 argument slots for `self`. The same limit applies
+when you save the method in a variable and call it later.
+
 ### Contracts
 
 | Keyword | Description |

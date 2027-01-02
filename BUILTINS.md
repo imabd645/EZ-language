@@ -1032,7 +1032,11 @@ arr = push([1,2], 3)  // Returns [1,2,3]
 
 **Return**: Last element removed
 
-**Tier**: Inferred
+The empty check and removal happen under one lock. An empty array raises
+`pop() on empty array`. When the last element leaves an array with capacity
+for at least 4,096 elements, EZ releases its backing storage.
+
+**Tier**: Confirmed ([concurrent pop test](Test/HandwrittenTests/arr_71_concurrent_pop.ez))
 
 **Example**:
 ```ez
@@ -1167,7 +1171,12 @@ exists = has_key(myDict, "name")
 
 **Return**: Removed element
 
-**Tier**: Inferred
+EZ truncates fractional indices toward zero, then checks the index and
+removes the element under one lock. The resulting index must be at least
+zero and less than the current length. An invalid index raises
+`remove() index out of bounds`.
+
+**Tier**: Confirmed ([concurrent removal test](Test/HandwrittenTests/arr_72_concurrent_remove.ez))
 
 **Example**:
 ```ez
@@ -1197,7 +1206,12 @@ result = dictRemove(myDict, "oldKey")
 
 **Return**: Modified array
 
-**Tier**: Inferred
+EZ truncates fractional indices toward zero and checks the resulting
+position under the same lock it uses to insert the value.
+An index equal to the current length appends the value. A negative index
+or one beyond the end raises `insert() index out of bounds`.
+
+**Tier**: Confirmed ([concurrent insertion test](Test/HandwrittenTests/arr_74_concurrent_insert.ez))
 
 **Example**:
 ```ez

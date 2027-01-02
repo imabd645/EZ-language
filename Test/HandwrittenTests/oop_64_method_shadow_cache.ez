@@ -1,0 +1,15 @@
+model Item {
+    task value() { give 1 }
+}
+task invoke(obj) { give obj.value() }
+task read(obj) { f = obj.value  give f() }
+
+a = Item()
+b = Item()
+assert(invoke(a) == 1 and read(a) == 1, "warm both method caches")
+a.value = || { give 2 }
+assert(invoke(a) == 2 and read(a) == 2, "field shadows cached method")
+assert(invoke(b) == 1 and read(b) == 1, "same class with original shape")
+assert(invoke(a) == 2 and read(a) == 2, "alternating receiver shapes")
+a.value = || { give 3 }
+assert(invoke(a) == 3 and read(a) == 3, "field replacement keeps shape")

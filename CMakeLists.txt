@@ -261,6 +261,7 @@ if(BUILD_TESTING)
     add_bytecode_roundtrip(HandwrittenTests/decorator_56_builtins.ez)
     add_bytecode_roundtrip(HandwrittenTests/decorator_57_cached_edge.ez)
     add_bytecode_roundtrip(HandwrittenTests/oop_63_decorators.ez)
+    add_bytecode_roundtrip(HandwrittenTests/oop_64_method_shadow_cache.ez)
 
     function(add_cli_smoke_test name mode)
         add_test(NAME ${name}

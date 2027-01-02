@@ -684,11 +684,11 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             ICCacheEntry& ic = frame->function->chunk.icEntries[icIdx];
 
                             // 1. Fast path for instance properties (Shape IC)
-                            if (ic.shape && ic.shape == inst->shape) {
+                            if (!ic.klass && ic.shape == inst->shape) {
                                 *stackTop++ = inst->propertyValues[ic.offset];
                             }
                             // 2. Fast path for method bindings (Class IC)
-                            else if (ic.klass && ic.klass == inst->klass.get()) {
+                            else if (ic.klass == inst->klass.get() && ic.shape == inst->shape) {
                                 *stackTop++ = Value(std::make_shared<EZBoundMethod>(obj, ic.methodValue));
                             }
                             // 3. Slow path
@@ -752,12 +752,15 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                     // value untouched, function or not.
                                     size_t offset;
                                     if (inst->shape->getOffset(propName, offset)) {
+                                        ic.klass = nullptr;
+                                        ic.methodValue = Value();
                                         ic.shape = inst->shape;
                                         ic.offset = offset;
                                     }
                                     *stackTop++ = val;
                                 } else if (val.isFunction() || val.isClosure() || val.isNativeFunction()) {
-                                    // A genuine method: bind self, cache as class IC.
+                                    // An instance field can shadow this method after a shape transition.
+                                    ic.shape = inst->shape;
                                     ic.klass = inst->klass.get();
                                     ic.methodValue = val;
                                     *stackTop++ = Value(std::make_shared<EZBoundMethod>(obj, val));
@@ -3520,7 +3523,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             
                             Value methodVal;
                             bool isGenuineMethod = false;
-                            if (__builtin_expect(ic.klass && ic.klass == inst->klass.get(), 1)) {
+                            if (__builtin_expect(ic.klass == inst->klass.get() && ic.shape == inst->shape, 1)) {
                                 methodVal = ic.methodValue;
                                 isGenuineMethod = true;
                             } else {
@@ -3529,6 +3532,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 bool isField = inst->hasProperty(propName);
                                 Value val = inst->getProperty(propName);
                                 if (!isField && (val.isFunction() || val.isClosure() || val.isNativeFunction())) {
+                                    ic.shape = inst->shape;
                                     ic.klass = inst->klass.get();
                                     ic.methodValue = val;
                                     methodVal = val;

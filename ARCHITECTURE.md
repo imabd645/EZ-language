@@ -7,7 +7,7 @@ EZ is a high-level, dynamically-typed programming language with a stack-based by
 ## Execution Pipeline
 
 ```
-Source (.ez) → Lexer → Parser → AST → Bytecode Compiler → Bytecode → VM Execution → Runtime/Builtins/FFI
+Source (.ez) → Lexer → Parser → AST → Optional type checker → Bytecode Compiler → Bytecode → VM Execution → Runtime/Builtins/FFI
 ```
 
 1. **Lexer** (`src/lexer/Lexer.cpp`): Tokenizes source code into tokens
@@ -28,7 +28,7 @@ Source (.ez) → Lexer → Parser → AST → Bytecode Compiler → Bytecode →
 - Upvalue management for closures
 
 **BytecodeVMExecute.cpp** - Execution loop
-- 70+ opcodes including: LOAD_CONST, CALL, RETURN, INDEX_GET, MAKE_ARRAY, etc.
+- 109 opcodes including: LOAD_CONST, CALL, RETURN, INDEX_GET, MAKE_ARRAY, etc.
 - Hot-path optimizations for arithmetic and comparisons
 - Thread-local string interning pool
 
@@ -56,7 +56,8 @@ The `Value` type is a `std::variant` supporting 23 distinct types:
 ### Memory Management (`src/gc/CycleCollector.h`)
 
 **Algorithm**: Bacon & Rajan (2001) reference-count adjustment
-- No root-set scanning, no Stop-The-World, no safepoints
+- The collector infers reachability from adjusted reference counts without scanning a root set.
+- With multiple active VM threads, it requests a cooperative safepoint before inspecting shared objects. If another thread cannot park in time, collection is deferred.
 - Works alongside `shared_ptr` refcounting
 - Detects and breaks reference cycles that would otherwise leak
 
@@ -67,8 +68,8 @@ The `Value` type is a `std::variant` supporting 23 distinct types:
 4. Break outgoing references on garbage objects
 
 **Configuration**:
-- Minor threshold: 2000 tracked objects
-- Major threshold: 10000 tracked objects
+- Minor collection starts at 2,000 young objects by default.
+- Major collection starts at 10,000 older objects by default. The threshold grows with the surviving heap.
 - Can be disabled/enabled via `gc_disable()`/`gc_enable()`
 
 ### Concurrency Model (`src/eventloop/EventLoop.h`, `src/runtime/EZFuture.h`)

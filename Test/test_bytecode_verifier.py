@@ -60,7 +60,7 @@ def bundle(code, *, local_count=0, constants=(), global_slots=()):
     data += u32(0)                         # parameter names
     data += u32(0)                         # call-site table
     data += bytes((0,))                    # declaration attribute flags
-    data += string("") * 4                 # attribute detail strings
+    data += string("") * 5                 # attribute detail strings
     data += u32(len(code)) + bytes(code)   # instruction bytes
     data += b"".join(struct.pack("@N", 1) for _ in code)  # line table
     data += u32(len(constants))
@@ -93,12 +93,12 @@ out oldTask()
 """
 
     cases = {
-        "invalid opcode": bundle([0xFF]),
-        "truncated operand": bundle([OPS["LOAD_CONST"]]),
-        "invalid constant index": bundle([OPS["LOAD_CONST"], 0, 0, OPS["RETURN"]]),
-        "invalid local slot": bundle([OPS["LOAD_LOCAL"], 0, OPS["RETURN"]]),
-        "invalid jump target": bundle([OPS["JUMP"], 0, 0, 0, 10]),
-        "invalid global slot": bundle([OPS["LOAD_GLOBAL_SLOT"], 0, 0, OPS["RETURN"]]),
+        "unknown opcode": bundle([0xFF]),
+        "truncated opcode operands": bundle([OPS["LOAD_CONST"]]),
+        "constant index is out of range": bundle([OPS["LOAD_CONST"], 0, 0, OPS["RETURN"]]),
+        "local slot is out of range": bundle([OPS["LOAD_LOCAL"], 0, OPS["RETURN"]]),
+        "forward jump leaves instruction stream": bundle([OPS["JUMP"], 0, 0, 0, 10]),
+        "global slot index is out of range": bundle([OPS["LOAD_GLOBAL_SLOT"], 0, 0, OPS["RETURN"]]),
     }
 
     failures = []
@@ -125,12 +125,22 @@ out oldTask()
             else:
                 print("PASS: valid bundle with attributes and inline caches")
 
+        legacy = bundle([OPS["LOAD_NIL"], OPS["RETURN"]], local_count=1)
+        for tag, header in [(b"EZC4", b""), (b"EZC5", u32(5) + u32(6) + u32(0) + string(""))]:
+            path = pathlib.Path(temp) / "legacy.ezc"
+            path.write_bytes(tag + header + legacy[4:])
+            result = subprocess.run([str(interpreter), str(path)], capture_output=True, text=True)
+            if result.returncode != 0:
+                failures.append((tag.decode(), result.returncode, result.stderr))
+            else:
+                print(f"PASS: {tag.decode()} compatibility")
+
         for name, contents in cases.items():
             path = pathlib.Path(temp) / (name.replace(" ", "_") + ".ezc")
             path.write_bytes(contents)
             result = subprocess.run([str(interpreter), str(path)], capture_output=True, text=True)
             diagnostic = result.stdout + result.stderr
-            if result.returncode != 65 or "Corrupt bytecode" not in diagnostic:
+            if result.returncode != 65 or name not in diagnostic:
                 failures.append((name, result.returncode, diagnostic))
             else:
                 print(f"PASS: {name}")

@@ -397,6 +397,7 @@ void runRepl(bool traceExecution) {
         vm->traceExecution = traceExecution;
         vm->debugMode = g_debugMode;
         compiler = std::make_unique<BytecodeCompiler>(*arena);
+        compiler->checkModuleTypes = !g_disableTypeCheck;
         compiler->disableContracts = g_disableContracts;
         replVarTypes.clear();
 

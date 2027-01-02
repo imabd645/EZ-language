@@ -37,6 +37,7 @@ public:
     
     // Configuration
     bool disableContracts = false;
+    bool checkModuleTypes = false;
     
     // Compile AST statements to bytecode
     CompileResult compile(const std::vector<StmtPtr>& statements);
@@ -53,9 +54,7 @@ public:
     // Assigning to a builtin replaces the function for the whole process:
     // `num = 0` inside any task makes every later num("12") fail with
     // "Value is not callable: integer", usually in unrelated code that never
-    // touched the variable. The type checker already catches this in a script,
-    // but imported modules are never type-checked -- and library code is
-    // exactly where it does the most damage -- so the compiler warns too.
+    // touched the variable. Warn even when type checking is disabled.
     //
     // Populated once at startup from the VM's global environment; empty in
     // contexts that never registered builtins, which simply disables the check.

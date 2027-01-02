@@ -305,6 +305,11 @@ if(BUILD_TESTING)
             "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
             "-DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
             -P "${CMAKE_SOURCE_DIR}/Test/iterator_smoke.cmake")
+    add_test(NAME module_typecheck
+        COMMAND "${CMAKE_COMMAND}"
+            "-DEZ_EXECUTABLE=$<TARGET_FILE:ez>"
+            "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/module_typecheck"
+            -P "${CMAKE_SOURCE_DIR}/Test/module_typecheck.cmake")
     add_test(NAME version_pragma
         COMMAND "${CMAKE_COMMAND}"
             "-DEZ_EXECUTABLE=$<TARGET_FILE:ez>"

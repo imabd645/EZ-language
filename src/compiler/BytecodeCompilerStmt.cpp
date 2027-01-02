@@ -15,6 +15,7 @@ namespace fs = std::filesystem;
 #include "utils/StringHelpers.h"
 #include "lexer/Lexer.h"
 #include "parser/Parser.h"
+#include "typechecker/TypeChecker.h"
 
 #include <iostream>
 void BytecodeCompiler::compileStmt(const StmtPtr& stmt) {
@@ -1361,6 +1362,15 @@ void BytecodeCompiler::compileUse(const UseStmt& stmt) {
                     "\n  The module reported the offending line above; this is the"
                     "\n  `use` that pulled it in.", currentLine);
             return;
+        }
+        // Check each module once, in its own lexical scope, before caching its AST.
+        if (checkModuleTypes) {
+            TypeChecker checker;
+            std::vector<std::string> builtins(builtinNames.begin(), builtinNames.end());
+            if (!checker.check(statements, builtins)) {
+                errorAt("TypeError: could not type-check module '" + absolutePath + "'", currentLine);
+                return;
+            }
         }
         astCache[absolutePath] = statements;
     }

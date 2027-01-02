@@ -240,9 +240,7 @@ void runFromSource(const std::string& source, const std::string& path, bool trac
     
     std::vector<std::string> builtins;
     for (const auto& pair : globalEnv->variables) builtins.push_back(pair.first);
-    // Same list the type checker uses, handed to the compiler so it can warn
-    // when a bare assignment would overwrite a builtin. The type checker only
-    // sees the entry script; imported modules reach the compiler alone.
+    // Share builtin names with module type checks and compiler warnings.
     BytecodeCompiler::builtinNames.insert(builtins.begin(), builtins.end());
     
     if (!g_disableTypeCheck) {
@@ -254,6 +252,7 @@ void runFromSource(const std::string& source, const std::string& path, bool trac
     
     BytecodeCompiler compiler(arena);
     compiler.disableContracts = g_disableContracts;
+    compiler.checkModuleTypes = !g_disableTypeCheck;
     BytecodeCompiler::suppressWarnings = g_noWarnings;
     
     CompileResult result = compiler.compile(statements);
@@ -636,16 +635,17 @@ void compileFileToEzc(const std::string& path) {
     
     std::vector<std::string> builtins;
     for (const auto& pair : globalEnv->variables) builtins.push_back(pair.first);
-    // Same list the type checker uses, handed to the compiler so it can warn
-    // when a bare assignment would overwrite a builtin. The type checker only
-    // sees the entry script; imported modules reach the compiler alone.
+    // Share builtin names with module type checks and compiler warnings.
     BytecodeCompiler::builtinNames.insert(builtins.begin(), builtins.end());
     
-    TypeChecker typeChecker;
-    if (!typeChecker.check(statements, builtins)) exit(65);
+    if (!g_disableTypeCheck) {
+        TypeChecker typeChecker;
+        if (!typeChecker.check(statements, builtins)) exit(65);
+    }
     
     BytecodeCompiler compiler(arena);
     compiler.disableContracts = g_disableContracts;
+    compiler.checkModuleTypes = !g_disableTypeCheck;
     CompileResult result = compiler.compile(statements);
     if (!result.success) {
         // The compiler formats its own report -- kind, location, source line,
@@ -712,16 +712,17 @@ void dumpFileToEzasm(const std::string& path) {
     
     std::vector<std::string> builtins;
     for (const auto& pair : globalEnv->variables) builtins.push_back(pair.first);
-    // Same list the type checker uses, handed to the compiler so it can warn
-    // when a bare assignment would overwrite a builtin. The type checker only
-    // sees the entry script; imported modules reach the compiler alone.
+    // Share builtin names with module type checks and compiler warnings.
     BytecodeCompiler::builtinNames.insert(builtins.begin(), builtins.end());
     
-    TypeChecker typeChecker;
-    if (!typeChecker.check(statements, builtins)) exit(65);
+    if (!g_disableTypeCheck) {
+        TypeChecker typeChecker;
+        if (!typeChecker.check(statements, builtins)) exit(65);
+    }
     
     BytecodeCompiler compiler(arena);
     compiler.disableContracts = g_disableContracts;
+    compiler.checkModuleTypes = !g_disableTypeCheck;
     CompileResult result = compiler.compile(statements);
     if (!result.success) {
         // The compiler formats its own report -- kind, location, source line,

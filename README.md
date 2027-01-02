@@ -602,7 +602,7 @@ dictRemove(user, "tags")
 
 ## 🔍 Optional Static Type Checker
 
-EZ ships with an opt-in static type checker (`TypeChecker.cpp`, ~673 lines) that runs **after parsing and before bytecode compilation**. If it reports an error, the script exits with status 65 before any code runs. Type annotations are entirely optional — untyped code (everything shown above) checks fine because unannotated variables default to type `Any`, which is compatible with everything.
+EZ checks the entry script and each imported module in its own scope before compilation. A type error stops execution with status 65. Annotations are optional. Use `--no-typecheck` to disable these checks for execution, compilation, or disassembly.
 
 ### Type annotation syntax
 

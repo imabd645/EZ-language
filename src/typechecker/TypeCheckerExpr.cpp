@@ -219,11 +219,50 @@ TypeInfo TypeChecker::checkUnary(const UnaryExpr& expr) {
     return operand;
 }
 
+void TypeChecker::checkOverloadedArgs(const ExprPtr& callee,
+                                      const std::string& name,
+                                      const FunctionSignature& sig,
+                                      const std::vector<ExprPtr>& args,
+                                      const std::vector<TypeInfo>& argTypes,
+                                      bool hasSpread) {
+    if (hasSpread) return;
+
+    const std::vector<TypeInfo>* matched = nullptr;
+    for (const auto& overload : sig.overloads) {
+        if (overload.size() == argTypes.size()) {
+            matched = &overload;
+            break;
+        }
+    }
+
+    if (!matched) {
+        std::string arities;
+        for (size_t i = 0; i < sig.overloads.size(); ++i) {
+            if (i > 0) {
+                arities += (i + 1 == sig.overloads.size()) ? ", or " : ", ";
+            }
+            arities += std::to_string(sig.overloads[i].size());
+        }
+        error(callee, "'" + name + "' expected " + arities + " args but got " + std::to_string(argTypes.size()));
+        return;
+    }
+
+    for (size_t i = 0; i < argTypes.size(); ++i) {
+        const TypeInfo& expected = (*matched)[i];
+        const TypeInfo& actual = argTypes[i];
+        if (actual.baseType != "Any" && expected.baseType != "Any" && actual != expected) {
+            error(args[i],
+                  "Argument " + std::to_string(i + 1) + " expects " + expected.toString() + " but got " + actual.toString());
+        }
+    }
+}
+
 TypeInfo TypeChecker::checkCall(const CallExpr& expr) {
     TypeInfo objType = checkExpr(expr.callee);
     if (objType.baseType == "number" || objType.baseType == "string" || 
         objType.baseType == "bool" || objType.baseType == "Array" || 
-        objType.baseType == "Dict" || objType.baseType == "nil") {
+        objType.baseType == "Dict" || objType.baseType == "Tuple" ||
+        objType.baseType == "DateTime" || objType.baseType == "nil") {
         error(expr.callee, "Type '" + objType.baseType + "' is not callable.");
     }
 
@@ -314,6 +353,15 @@ TypeInfo TypeChecker::checkCall(const CallExpr& expr) {
                 for (const auto& kw : expr.argNames) {
                     if (!kw.empty()) { hasKeywords = true; break; }
                 }
+            }
+
+            if (!substitutedSig.overloads.empty()) {
+                if (hasKeywords) {
+                    error(expr.callee, "'" + name + "' does not accept keyword arguments.");
+                } else {
+                    checkOverloadedArgs(expr.callee, name, substitutedSig, expr.arguments, argTypes, hasSpread);
+                }
+                return substitutedSig.returnType;
             }
             
             if (hasKeywords) {
@@ -417,8 +465,8 @@ TypeInfo TypeChecker::checkCall(const CallExpr& expr) {
                             
                             std::string paramNameStr = (i < substitutedSig.paramNames.size()) ? (" '" + substitutedSig.paramNames[i] + "'") : "";
                             std::string msg = "Argument " + std::to_string(i+1) + paramNameStr + " expects " + substitutedSig.paramTypes[i].toString() + " but got " + argTypes[i].toString();
-                            
-                            error(expr.arguments[i], msg, signatureStr + "\n  Hint: " + hint);
+                            std::string fullHint = hint.empty() ? signatureStr : (signatureStr + "\n  Hint: " + hint);
+                            error(expr.arguments[i], msg, fullHint);
                         }
                     }
                 }
@@ -586,9 +634,46 @@ TypeInfo TypeChecker::checkSuper(const SuperExpr& expr) {
 }
 
 TypeInfo TypeChecker::checkNew(const NewExpr& expr) {
-    for (const auto& arg : expr.arguments) checkExpr(arg);
+    std::vector<TypeInfo> argTypes;
+    bool hasSpread = false;
+    for (const auto& arg : expr.arguments) {
+        if (arg && std::holds_alternative<SpreadExpr*>(arg->variant)) hasSpread = true;
+        argTypes.push_back(checkExpr(arg));
+    }
     std::vector<TypeInfo> typeArgs;
     for (const auto& ta : expr.typeArgs) typeArgs.push_back(TypeInfo::fromAST(ta));
+
+    if (FunctionSignature* sig = resolveFunction(expr.className)) {
+        if (!sig->overloads.empty()) {
+            checkOverloadedArgs(currentExprContext, expr.className, *sig, expr.arguments, argTypes, hasSpread);
+        } else if (!hasSpread && !sig->isVariadic) {
+            if (argTypes.size() < sig->minArgs || argTypes.size() > sig->paramTypes.size()) {
+                std::string msg;
+                if (sig->minArgs == sig->paramTypes.size()) {
+                    msg = "'" + expr.className + "' expected " + std::to_string(sig->paramTypes.size()) + " args but got " + std::to_string(argTypes.size());
+                } else {
+                    msg = "'" + expr.className + "' expected between " + std::to_string(sig->minArgs) + " and " + std::to_string(sig->paramTypes.size()) + " args but got " + std::to_string(argTypes.size());
+                }
+                error(currentExprContext, msg);
+            } else {
+                std::unordered_map<std::string, TypeInfo> bindings;
+                if (genericParameters.count(expr.className)) {
+                    const auto& names = genericParameters[expr.className];
+                    for (size_t i = 0; i < names.size() && i < typeArgs.size(); ++i) {
+                        bindings[names[i]] = typeArgs[i];
+                    }
+                }
+                for (size_t i = 0; i < argTypes.size(); ++i) {
+                    TypeInfo expected = bindings.empty() ? sig->paramTypes[i] : substituteType(sig->paramTypes[i], bindings);
+                    if (argTypes[i].baseType != "Any" && expected.baseType != "Any" && argTypes[i] != expected) {
+                        error(expr.arguments[i],
+                              "Argument " + std::to_string(i + 1) + " expects " + expected.toString() + " but got " + argTypes[i].toString());
+                    }
+                }
+            }
+        }
+    }
+
     return TypeInfo(expr.className, typeArgs);
 }
 

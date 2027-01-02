@@ -17,8 +17,14 @@ struct TypeInfo {
     TypeInfo(const std::string& base) : baseType(base) {}
     TypeInfo(const std::string& base, std::vector<TypeInfo> args) : baseType(base), typeArgs(std::move(args)) {}
     
+    static bool isNumericType(const std::string& t) {
+        return t == "number" || t == "int" || t == "integer" || t == "float" || t == "double";
+    }
+
     bool operator==(const TypeInfo& other) const {
         if (baseType == "Any" || other.baseType == "Any") return true;
+        if ((baseType == "number" && isNumericType(other.baseType)) ||
+            (other.baseType == "number" && isNumericType(baseType))) return true;
         if (baseType != other.baseType) return false;
         if (typeArgs.size() != other.typeArgs.size()) return false;
         for (size_t i = 0; i < typeArgs.size(); i++) {
@@ -58,6 +64,9 @@ struct FunctionSignature {
     size_t minArgs = 0;
     bool isAsync = false;
     std::shared_ptr<DeclarationMetadata> attributes;
+    // When non-empty, each entry lists the parameter types of an accepted
+    // fixed-arity overload (used for overloaded builtins like DateTime).
+    std::vector<std::vector<TypeInfo>> overloads;
 };
 
 class TypeChecker {
@@ -132,6 +141,13 @@ private:
     void endScope();
     void declareVariable(const std::string& name, const TypeInfo& type);
     TypeInfo resolveVariable(const std::string& name);
+    void registerBuiltinSignatures(const std::vector<std::string>& builtins);
+    void checkOverloadedArgs(const ExprPtr& callee,
+                             const std::string& name,
+                             const FunctionSignature& sig,
+                             const std::vector<ExprPtr>& args,
+                             const std::vector<TypeInfo>& argTypes,
+                             bool hasSpread);
     void declareFunction(const std::string& name, const FunctionSignature& sig);
     // Declares every direct-child task in `statements` (by signature, via
     // declareFunction) before any of their bodies are checked, so sibling

@@ -179,6 +179,53 @@ FunctionSignature* TypeChecker::resolveFunction(const std::string& name) {
     return nullptr;
 }
 
+void TypeChecker::registerBuiltinSignatures(const std::vector<std::string>& builtins) {
+    bool hasDateTime = false;
+    for (const auto& name : builtins) {
+        if (name == "DateTime") {
+            hasDateTime = true;
+            break;
+        }
+    }
+    if (!hasDateTime) return;
+
+    const TypeInfo num("number");
+    const TypeInfo str("string");
+    const TypeInfo dt("DateTime");
+
+    FunctionSignature dtCtor;
+    dtCtor.returnType = dt;
+    dtCtor.overloads = {
+        {},
+        {num},
+        {num, num, num},
+        {num, num, num, num, num, num},
+    };
+    declareFunction("DateTime", dtCtor);
+
+    auto addMethod = [&](const std::string& methodName,
+                         std::vector<std::string> paramNames,
+                         std::vector<TypeInfo> paramTypes,
+                         const TypeInfo& returnType) {
+        FunctionSignature sig;
+        sig.minArgs = paramTypes.size();
+        sig.paramNames = std::move(paramNames);
+        sig.paramTypes = std::move(paramTypes);
+        sig.returnType = returnType;
+        declareFunction("DateTime." + methodName, sig);
+    };
+
+    for (const char* getter : {"year", "month", "day", "hour", "minute", "second", "weekday", "timestamp"}) {
+        addMethod(getter, {}, {}, num);
+    }
+    addMethod("toString", {}, {}, str);
+    addMethod("format", {"fmt"}, {str}, str);
+    addMethod("diff", {"other"}, {dt}, num);
+    addMethod("addMs", {"ms"}, {num}, dt);
+    addMethod("addSeconds", {"n"}, {num}, dt);
+    addMethod("addDays", {"n"}, {num}, dt);
+}
+
 bool TypeChecker::check(const std::vector<StmtPtr>& statements,
                          const std::vector<std::string>& builtins,
                          const std::unordered_map<std::string, TypeInfo>& knownGlobals) {
@@ -190,6 +237,7 @@ bool TypeChecker::check(const std::vector<StmtPtr>& statements,
     for (const auto& builtin : builtins) {
         declareVariable(builtin, TypeInfo("Task"));
     }
+    registerBuiltinSignatures(builtins);
     for (const auto& [name, type] : knownGlobals) {
         declareVariable(name, type);
     }
@@ -365,6 +413,7 @@ bool TypeChecker::check(const std::vector<StmtPtr>& statements,
                     sig.returnType = TypeInfo::fromAST(task->returnType);
                     sig.isVariadic = task->isVariadic;
                     sig.isAsync = task->isAsync;
+                    sig.attributes = task->attributes;
                     size_t minArgs = 0;
                     for (const auto& dv : task->defaultValues) {
                         if (!dv) minArgs++;
@@ -374,6 +423,7 @@ bool TypeChecker::check(const std::vector<StmtPtr>& statements,
                 } else if (std::holds_alternative<ModelStmt*>(innerStmt->variant)) {
                     auto model = std::get<ModelStmt*>(innerStmt->variant);
                     ModelStmt* initModel = effectiveInit(model);
+                    declaredModels.insert(model->name);
                     FunctionSignature sig;
                     if (initModel) {
                         for (const auto& p : initModel->initParams) sig.paramNames.push_back(p);
@@ -404,7 +454,12 @@ bool TypeChecker::check(const std::vector<StmtPtr>& statements,
                             for (const auto& p : member.params) methodSig.paramNames.push_back(p);
                             for (const auto& t : member.paramTypes) methodSig.paramTypes.push_back(TypeInfo::fromAST(t));
                             methodSig.returnType = TypeInfo::fromAST(member.typeHint);
-                    methodSig.attributes = member.attributes;
+                            methodSig.attributes = member.attributes;
+                            size_t methodMinArgs = 0;
+                            for (const auto& dv : member.defaultValues) {
+                                if (!dv) methodMinArgs++;
+                            }
+                            methodSig.minArgs = methodMinArgs;
                             declareFunction(model->name + "." + member.name, methodSig);
                         } else {
                             TypeInfo propType = TypeInfo::fromAST(member.typeHint);

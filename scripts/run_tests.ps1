@@ -13,8 +13,8 @@
     A test FAILS if any of these hold:
       * it exits with a non-zero status,
       * it times out,
-      * its output contains a failure marker (FAIL / TEST FAILED / "Fails: N"
-        with N > 0 / an "Error:"/"Type Error" diagnostic).
+      * its output reports FAIL, [FAIL], TEST FAILED, a positive failure
+        count, or an uncaught traceback.
     Otherwise it PASSES.
 
     Tests listed in $KnownFailures are pre-existing, tracked failures: they are
@@ -25,7 +25,7 @@
     Only run tests whose name matches this wildcard (e.g. -Filter 'test_gc*').
 
 .PARAMETER IncludeHandwritten
-    Also run the ~100 small cases in Test/HandwrittenTests.
+    Also run the small cases in Test/HandwrittenTests.
 
 .PARAMETER TimeoutSec
     Per-test timeout. Default 60.
@@ -157,7 +157,7 @@ Write-Host ''
 # catch tests that self-report a failure while still exiting 0. Do not match
 # bare "Error:" / "Type Error" here -- error-handling tests legitimately print
 # those as expected output.
-$failurePattern = '(?m)(^|\s)(FAIL\b|!!! TEST FAILED|Fails:\s*[1-9]|\[FATAL\])'
+$failurePattern = '(?m)(^|\s)(FAIL\b|\[FAIL\]|!!! TEST FAILED|Fail(?:s|ed):\s*[1-9]|\[FATAL\])'
 
 # A script killed by an uncaught error still exits 0 -- the VM prints the error
 # and returns normally (BytecodeVM::execute documents this as a known bug it
@@ -252,7 +252,7 @@ foreach ($t in $tests) {
             elseif ($proc.ExitCode -ne 0) {
                 $status = 'FAIL'; $reason = "exit code $($proc.ExitCode)"
             }
-            elseif ($output -match $failurePattern) {
+            elseif (($output -replace '\x1b\[[0-9;]*m', '') -match $failurePattern) {
                 $status = 'FAIL'; $reason = "failure marker: $($Matches[0].Trim())"
             }
             elseif (($output -match $crashPattern) -and ($output -notmatch '\[spawn-thread\]')) {

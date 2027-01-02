@@ -1,0 +1,29 @@
+# One writer alternates between [] and [7]. A reader must see either
+# the stored value or the bounds error for an empty array, never nil.
+task resize(data) {
+    repeat i = 1 to 60000 {
+        push(data, 7)
+        pop(data)
+    }
+    give 0
+}
+
+task readElement(data) {
+    bad = 0
+    repeat i = 1 to 30000 {
+        try {
+            item = data[0]
+            when item != 7 { bad += 1 }
+        } catch e {
+            when str(e) != "array index 0 is out of range: it is empty" { bad += 1 }
+        }
+    }
+    give bad
+}
+
+sharedData = []
+writer = spawn(resize, sharedData)
+reader = spawn(readElement, sharedData)
+results = awaitAll([writer, reader])
+assert(results[1] == 0, "inconsistent array read during concurrent resize")
+out "PASS shared array reads"

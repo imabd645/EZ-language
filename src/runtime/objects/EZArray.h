@@ -13,31 +13,33 @@
 #include <cstdint>
 #include <stdexcept>
 
-#if defined(__MINGW32__) && defined(_GLIBCXX_USE_PTHREAD_RWLOCK_T)
-#include <pthread.h>
-#include <system_error>
+#if defined(__MINGW32__)
+// Keep the Windows macros out of the EZ token names.
+#pragma push_macro("IN")
+#pragma push_macro("OUT")
+#pragma push_macro("TRUE")
+#pragma push_macro("FALSE")
+#include <synchapi.h>
+#pragma pop_macro("FALSE")
+#pragma pop_macro("TRUE")
+#pragma pop_macro("OUT")
+#pragma pop_macro("IN")
 
-// With winpthreads, a default std::shared_mutex starts with a lazy
-// PTHREAD_RWLOCK_INITIALIZER. Two workers can be the first users of a
-// freshly published array. Initialize its lock before either can see it
-// and release the winpthreads resources when the array dies.
+// Two workers can be the first users of a freshly published array. An
+// inline SRW lock is ready at construction, with no lazy winpthreads
+// initialization or per-array lock allocation.
 class EZArrayMutex {
-    pthread_rwlock_t mutex;
-
-    static void check(int error) {
-        if (error) throw std::system_error(error, std::generic_category());
-    }
+    SRWLOCK mutex = SRWLOCK_INIT;
 
 public:
-    EZArrayMutex() { check(pthread_rwlock_init(&mutex, nullptr)); }
-    ~EZArrayMutex() { pthread_rwlock_destroy(&mutex); }
+    EZArrayMutex() = default;
     EZArrayMutex(const EZArrayMutex&) = delete;
     EZArrayMutex& operator=(const EZArrayMutex&) = delete;
 
-    void lock() { check(pthread_rwlock_wrlock(&mutex)); }
-    void lock_shared() { check(pthread_rwlock_rdlock(&mutex)); }
-    void unlock() noexcept { pthread_rwlock_unlock(&mutex); }
-    void unlock_shared() noexcept { unlock(); }
+    void lock() noexcept { AcquireSRWLockExclusive(&mutex); }
+    void lock_shared() noexcept { AcquireSRWLockShared(&mutex); }
+    void unlock() noexcept { ReleaseSRWLockExclusive(&mutex); }
+    void unlock_shared() noexcept { ReleaseSRWLockShared(&mutex); }
 };
 #else
 using EZArrayMutex = std::shared_mutex;

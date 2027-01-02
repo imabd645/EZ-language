@@ -14,32 +14,22 @@
 #include <stdexcept>
 
 #if defined(__MINGW32__)
-// Keep the Windows macros out of the EZ token names.
-#pragma push_macro("IN")
-#pragma push_macro("OUT")
-#pragma push_macro("TRUE")
-#pragma push_macro("FALSE")
-#include <synchapi.h>
-#pragma pop_macro("FALSE")
-#pragma pop_macro("TRUE")
-#pragma pop_macro("OUT")
-#pragma pop_macro("IN")
-
 // Two workers can be the first users of a freshly published array. An
 // inline SRW lock is ready at construction, with no lazy winpthreads
-// initialization or per-array lock allocation.
+// initialization or per-array lock allocation. Keep Windows headers out
+// of the shared runtime headers to avoid collisions with the lexer.
 class EZArrayMutex {
-    SRWLOCK mutex = SRWLOCK_INIT;
+    alignas(void*) unsigned char storage[sizeof(void*)];
 
 public:
-    EZArrayMutex() = default;
+    EZArrayMutex() noexcept;
     EZArrayMutex(const EZArrayMutex&) = delete;
     EZArrayMutex& operator=(const EZArrayMutex&) = delete;
 
-    void lock() noexcept { AcquireSRWLockExclusive(&mutex); }
-    void lock_shared() noexcept { AcquireSRWLockShared(&mutex); }
-    void unlock() noexcept { ReleaseSRWLockExclusive(&mutex); }
-    void unlock_shared() noexcept { ReleaseSRWLockShared(&mutex); }
+    void lock() noexcept;
+    void lock_shared() noexcept;
+    void unlock() noexcept;
+    void unlock_shared() noexcept;
 };
 #else
 using EZArrayMutex = std::shared_mutex;

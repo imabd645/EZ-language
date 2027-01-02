@@ -9,6 +9,28 @@
 #include <string_view>
 #include <vector>
 
+#if defined(__MINGW32__)
+#include "runtime/objects/EZArray.h"
+#include <new>
+#include <synchapi.h>
+
+static SRWLOCK* arrayLock(unsigned char* storage) noexcept {
+    return std::launder(reinterpret_cast<SRWLOCK*>(storage));
+}
+
+EZArrayMutex::EZArrayMutex() noexcept {
+    static_assert(sizeof(SRWLOCK) == sizeof(storage));
+    static_assert(alignof(SRWLOCK) <= alignof(EZArrayMutex));
+    static_assert(std::is_trivially_destructible_v<SRWLOCK>);
+    InitializeSRWLock(::new (storage) SRWLOCK);
+}
+
+void EZArrayMutex::lock() noexcept { AcquireSRWLockExclusive(arrayLock(storage)); }
+void EZArrayMutex::lock_shared() noexcept { AcquireSRWLockShared(arrayLock(storage)); }
+void EZArrayMutex::unlock() noexcept { ReleaseSRWLockExclusive(arrayLock(storage)); }
+void EZArrayMutex::unlock_shared() noexcept { ReleaseSRWLockShared(arrayLock(storage)); }
+#endif
+
 // ── Thread-local string interning pool ───────────────────────────────────────
 //
 // Only the main thread interns. Destroying the old map during thread teardown

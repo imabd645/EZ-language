@@ -77,6 +77,21 @@ from source and 12% less from EZC. The dictionary workload took 16% less in
 both modes. It reads an array of short keys on each iteration, so both
 operations contribute to its timing.
 
+## String and array controls
+
+Save the original executable before rebuilding, then run
+
+```powershell
+python benchmarks/run.py --strings --compare-ez build/ez-before-strings.exe --runs 7 --output build/benchmarks/strings
+```
+
+`convert` converts 300,000 integers to decimal. `append` pushes 300,000
+integers into an empty array. `parts` combines conversion and append.
+`join_short` and `join_long` each join the same 10,000 strings 100 times,
+with a comma delimiter and a length check on every result. The strings
+contain 5 and 20 ASCII characters respectively. Both builds must read the
+same bytecode format. Omit `--compare-ez` to run a single build.
+
 ## Reading the results
 
 Each round shuffles runtime and workload pairs with a reproducible seed.

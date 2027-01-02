@@ -12,6 +12,28 @@
 #include <sstream>
 #include <iomanip>
 
+namespace {
+template<typename Sequence>
+Value joinValues(const Sequence& items, const std::string& delimiter) {
+    std::string result;
+    for (size_t i = 0; ; ++i) {
+        // Read the element and test for the end under one lock. Release it
+        // before formatting nested values, which may refer back to items.
+        Value item;
+        if (!items.tryGet(i, item)) break;
+        if (i > 0) result += delimiter;
+        if (const auto* text = std::get_if<ShortString>(&item.m_data)) {
+            result.append(text->data, text->length);
+        } else if (const auto* stored = std::get_if<Value::StringPtr>(&item.m_data)) {
+            result += **stored;
+        } else {
+            result += item.toString();
+        }
+    }
+    return Value(result);
+}
+} // namespace
+
 void registerStringBuiltins(RuntimeContext& interp) {
     interp.defineGlobal("substr", Value::makeNativeFunction("substr", 3,
             [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
@@ -65,22 +87,9 @@ void registerStringBuiltins(RuntimeContext& interp) {
             [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
                 if (!args[0].isArray() && !args[0].isTuple()) { interp.runtimeError("join() expects array or tuple as first argument", 0, ""); return Value(); }
                 if (!args[1].isString()) { interp.runtimeError("join() expects string as delimiter", 0, ""); return Value(); }
-                const std::string& delim = args[1].asString();
-                std::string result;
-                if (args[0].isArray()) {
-                    const auto& arr = args[0].asArray();
-                    for (size_t i = 0; i < arr.size(); i++) {
-                        if (i > 0) result += delim;
-                        result += arr[i].toString();
-                    }
-                } else {
-                    const auto& t = args[0].asTuple();
-                    for (size_t i = 0; i < t.size(); i++) {
-                        if (i > 0) result += delim;
-                        result += t[i].toString();
-                    }
-                }
-                return Value(result);
+                const auto delim = args[1].asString();
+                if (args[0].isArray()) return joinValues(args[0].asArray(), delim);
+                return joinValues(args[0].asTuple(), delim);
             }));
 
     interp.defineGlobal("bytesToString", Value::makeNativeFunction("bytesToString", 1,

@@ -1,0 +1,33 @@
+# Separate conversion and array growth from joining an existing array.
+task convert() {
+    lastText = ""
+    repeat i = 1 to 300000 { lastText = str(i) }
+    give lastText
+}
+
+task appendItems() {
+    parts = []
+    repeat i = 1 to 300000 { push(parts, i) }
+    give len(parts) + parts[299999]
+}
+
+task buildParts() {
+    parts = []
+    repeat i = 1 to 300000 { push(parts, str(i)) }
+    give len(parts) + len(parts[299999])
+}
+
+task joinRepeated(text) {
+    parts = []
+    repeat i = 1 to 10000 { push(parts, text) }
+    total = 0
+    repeat i = 1 to 100 { total += len(join(parts, ",")) }
+    give total
+}
+
+name = argv[0]
+when name == "convert" { out convert() }
+when name == "append" { out appendItems() }
+when name == "parts" { out buildParts() }
+when name == "join_short" { out joinRepeated("12345") }
+when name == "join_long" { out joinRepeated("12345678901234567890") }

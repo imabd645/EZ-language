@@ -20,6 +20,13 @@ except ImportError:
 HERE = Path(__file__).resolve().parent
 BUILD = HERE.parent / "build"
 TIMEOUT = 30
+STRING_CHECKS = {
+    "convert": 300000,
+    "append": 600000,
+    "parts": 300006,
+    "join_short": 5999900,
+    "join_long": 20999900,
+}
 EXPECTED = {
     "startup": 0,
     "arithmetic": 500000500000,
@@ -41,19 +48,25 @@ def version(executable, flag="--version"):
 
 def runtimes(args, directory):
     ez = args.ez.resolve()
-    source = HERE / ("index_reads.ez" if args.index_reads else "workloads.ez")
+    source = HERE / "workloads.ez"
+    if args.index_reads:
+        source = HERE / "index_reads.ez"
+    elif args.strings:
+        source = HERE / "strings.ez"
     copy = directory / source.name
     shutil.copyfile(source, copy)
     subprocess.run([ez, copy, "--compile"], check=True, timeout=TIMEOUT)
     bytecode = copy.with_suffix(".ezc")
-    if args.index_reads:
-        count = str(args.index_reads)
-        commands = {"EZ": [ez, source, count], "EZC": [ez, bytecode, count]}
-        versions = [version(ez), f"{count} iterations"]
+    if args.index_reads or args.strings:
+        params = [str(args.index_reads)] if args.index_reads else []
+        commands = {"EZ": [ez, source, *params], "EZC": [ez, bytecode, *params]}
+        versions = [version(ez)]
+        if args.index_reads:
+            versions.append(f"{args.index_reads} iterations")
         if args.compare_ez:
             other = args.compare_ez.resolve()
-            commands["Baseline EZ"] = [other, source, count]
-            commands["Baseline EZC"] = [other, bytecode, count]
+            commands["Baseline EZ"] = [other, source, *params]
+            commands["Baseline EZC"] = [other, bytecode, *params]
             versions.append("Baseline " + version(other))
         return commands, versions
     commands = {
@@ -120,6 +133,8 @@ def measure(args, directory):
     checks = EXPECTED
     if args.index_reads:
         checks = dict.fromkeys(("local", "array", "short_key", "long_key"), 7 * args.index_reads)
+    elif args.strings:
+        checks = STRING_CHECKS
     jobs = [(case, name) for case in checks for name in commands
             if (case, name) != ("workers", "Lua")]
     results = {case: {} for case in checks}
@@ -173,10 +188,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ez", type=Path, default=BUILD / ("ez.exe" if os.name == "nt" else "ez"))
     parser.add_argument("--lua", help="Lua interpreter path")
-    parser.add_argument("--index-reads", type=int, metavar="N",
-                        help="run only the EZ index controls with N reads per loop")
+    controls = parser.add_mutually_exclusive_group()
+    controls.add_argument("--index-reads", type=int, metavar="N",
+                          help="run only the EZ index controls with N reads per loop")
+    controls.add_argument("--strings", action="store_true",
+                          help="measure string conversion, array appends and joins")
     parser.add_argument("--compare-ez", type=Path,
-                        help="interleave a baseline interpreter for --index-reads")
+                        help="interleave a baseline interpreter for an EZ control suite")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--output", type=Path, default=BUILD / "benchmarks")
@@ -185,8 +203,8 @@ def main():
         parser.error("runs must be positive and warmups must be nonnegative")
     if args.index_reads is not None and args.index_reads < 1:
         parser.error("--index-reads must be positive")
-    if args.compare_ez and (not args.index_reads or not args.compare_ez.is_file()):
-        parser.error("--compare-ez requires an existing interpreter and --index-reads")
+    if args.compare_ez and (not (args.index_reads or args.strings) or not args.compare_ez.is_file()):
+        parser.error("--compare-ez requires an existing interpreter and --index-reads or --strings")
     if not args.ez.is_file():
         parser.error(f"Missing {args.ez}. Use --ez to select an existing interpreter.")
     with tempfile.TemporaryDirectory() as directory:

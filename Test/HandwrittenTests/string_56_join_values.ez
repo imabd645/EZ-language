@@ -1,0 +1,20 @@
+assert(join([], "-") == "", "empty array")
+assert(join(["", "x", ""], "/") == "/x/", "empty fields")
+assert(join(["a", 12, true, nil], ":") == "a:12:true:nil", "mixed values")
+assert(join(range(10, 0, -2), "/") == "10/8/6/4/2", "lazy range")
+
+longText = "long-string-value"
+suffix = "tail"
+combined = longText + suffix
+assert(join([longText, combined], "") == longText + longText + suffix, "stored and concatenated strings")
+assert(join(["a", chr(0), "b"], "") == "a" + chr(0) + "b", "embedded zero")
+star = chr(9733)
+assert(join([star, star], star) == star + star + star, "UTF-8 delimiter")
+assert(join(("x", 5, longText), "-") == "x-5-long-string-value", "tuple")
+
+inner = [1, 2]
+assert(join([inner, inner], "/") == "[1, 2]/[1, 2]", "aliased arrays")
+cycle = []
+push(cycle, cycle)
+assert(join(cycle, ",") == "[[...]]", "recursive array")
+out "PASS join values"

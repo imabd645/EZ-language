@@ -14,8 +14,9 @@ Until then, minor versions may include breaking changes.
   same minor, `>=`/`<` ranges). It is checked before parsing, so code written for
   another EZ is refused with a clear message. Also enforced for `use`d modules,
   `ez bundle`, and `.ezc` files. `--ignore-version` skips the check.
-- `.ezc` format `EZC5`: the header records the compiler version and the combined
-  version requirement. `EZC4` files still load.
+- `.ezc` format `EZC6`: the header records the compiler version and the combined
+  version requirement. Functions preserve default arguments. Older `EZC4` and
+  `EZC5` files still load. Recompile from source to recover missing defaults.
 
 ## [5.6.0] - 2026-12-17
 

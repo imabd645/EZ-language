@@ -10,7 +10,7 @@
 class BytecodeSerializer {
 public:
     // `requirement` is the `#ez-version` version constraint the program was written
-    // for (e.g. "^5.6"; empty = none). It is stored in the EZC5 header together
+    // for (e.g. "^5.6"; empty = none). It is stored in the version header together
     // with the version of the compiler that produced the file.
     static void serialize(const std::shared_ptr<BytecodeFunction>& func, const std::vector<std::string>& globalSlotNames, std::ostream& out, const std::string& requirement = "");
 
@@ -28,7 +28,7 @@ private:
     static void readChunk(Chunk& chunk, std::istream& in);
 
     static void writeFunction(const std::shared_ptr<BytecodeFunction>& func, std::ostream& out);
-    static std::shared_ptr<BytecodeFunction> readFunction(std::istream& in, int depth);
+    static std::shared_ptr<BytecodeFunction> readFunction(std::istream& in, int depth, bool extended);
 };
 
 #endif // BYTECODE_SERIALIZER_H

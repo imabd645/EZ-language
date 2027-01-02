@@ -240,6 +240,22 @@ add_custom_command(TARGET ez POST_BUILD
 )
 
 if(BUILD_TESTING)
+    function(add_bytecode_roundtrip script)
+        get_filename_component(name "${script}" NAME_WE)
+        add_test(NAME "bytecode_${name}"
+            COMMAND "${CMAKE_COMMAND}"
+                "-DEZ_EXECUTABLE=$<TARGET_FILE:ez>"
+                "-DSCRIPT=${CMAKE_SOURCE_DIR}/Test/${script}"
+                "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/roundtrip/${name}"
+                -P "${CMAKE_SOURCE_DIR}/Test/bytecode_roundtrip.cmake")
+    endfunction()
+    add_bytecode_roundtrip(test_default_initializer_exception_edges.ez)
+    add_bytecode_roundtrip(test_default_parameter_order_edges.ez)
+    add_bytecode_roundtrip(test_tco_tail_arguments.ez)
+    add_bytecode_roundtrip(HandwrittenTests/call_kwarg_defaults.ez)
+    add_bytecode_roundtrip(HandwrittenTests/oop_62_nil_default_field.ez)
+    add_bytecode_roundtrip(HandwrittenTests/oop_62_structs_enums.ez)
+
     function(add_cli_smoke_test name mode)
         add_test(NAME ${name}
             COMMAND "${CMAKE_COMMAND}"

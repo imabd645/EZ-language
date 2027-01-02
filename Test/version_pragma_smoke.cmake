@@ -1,5 +1,5 @@
 # Regression test for the `#ez-version` version requirement: scripts, modules, the
-# --ignore-version escape hatch, and the .ezc round trip (EZC5 header).
+# --ignore-version escape hatch, and the .ezc round trip (EZC6 header).
 if(NOT DEFINED EZ_EXECUTABLE OR NOT DEFINED SOURCE_DIR OR NOT DEFINED BUILD_DIR)
     message(FATAL_ERROR "EZ_EXECUTABLE, SOURCE_DIR and BUILD_DIR are required")
 endif()
@@ -68,12 +68,12 @@ file(COPY "${fx}/ok.ez" "${fx}/too_new_required.ez" "${fx}/use_ok.ez" "${fx}/mod
      DESTINATION "${work}")
 run(65 "requires EZ" "${work}/too_new_required.ez" --compile)
 
-# .ezc round trip: the requirement is stored in an EZC5 header and enforced.
+# .ezc round trip: the requirement is stored in an EZC6 header and enforced.
 run(0 "requires EZ \\^5.0" "${work}/ok.ez" --compile)
 run(0 "pragma-ok" "${work}/ok.ezc")
 file(READ "${work}/ok.ezc" magic LIMIT 4)
-if(NOT magic STREQUAL "EZC5")
-    message(FATAL_ERROR "Expected an EZC5 header, got '${magic}'")
+if(NOT magic STREQUAL "EZC6")
+    message(FATAL_ERROR "Expected an EZC6 header, got '${magic}'")
 endif()
 
 # Module requirements travel with the bytecode.
@@ -106,7 +106,7 @@ if(PYTHON3)
 endif()
 
 # Garbage after the magic must be rejected, never crash.
-file(WRITE "${work}/short.ezc" "EZC5")
+file(WRITE "${work}/short.ezc" "EZC6")
 run(65 "Error decoding .ezc" "${work}/short.ezc")
 
 message(STATUS "version pragma checks passed")

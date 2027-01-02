@@ -334,7 +334,8 @@ void BytecodeSerializer::serialize(const std::shared_ptr<BytecodeFunction>& func
     //       it, so an interpreter that cannot read the body can still say
     //       "compiled by EZ x.y.z, needs a newer interpreter".
     //         u32 major, u32 minor, u32 patch, u32 len, len bytes of constraint
-    out.write("EZC5", 4);
+    // EZC6: functions retain default parameter counts and use a byte of flags.
+    out.write("EZC6", 4);
     {
         const ezver::Version cur = ezver::current();
         uint32_t parts[3] = {static_cast<uint32_t>(cur.major),
@@ -369,7 +370,7 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::deserialize(std::istream& 
     if (tag == "EZC1" || tag == "EZC2" || tag == "EZC3") {
         throw std::runtime_error(
             "This .ezc was produced by an older interpreter (format " + tag +
-            "; this one reads EZC4 and EZC5) and cannot be run by it. "
+            "; this one reads EZC4 through EZC6) and cannot be run by it. "
             "Recompile it from the .ez source.");
     }
 
@@ -388,7 +389,7 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::deserialize(std::istream& 
         ezver::Version builtBy{static_cast<int>(parts[0]), static_cast<int>(parts[1]),
                                static_cast<int>(parts[2])};
 
-        if (tag != "EZC5") {
+        if (tag != "EZC5" && tag != "EZC6") {
             throw ezver::VersionError(
                 "This .ezc is format " + tag + " (compiled by EZ " + builtBy.str() +
                 ") and this interpreter (EZ " + ezver::current().str() +
@@ -401,7 +402,7 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::deserialize(std::istream& 
                     err + "\n  (compiled by EZ " + builtBy.str() + ")");
         }
     } else if (tag != "EZC4") {
-        throw std::runtime_error("Invalid EZC file format: expected an EZC4 or EZC5 header");
+        throw std::runtime_error("Invalid EZC file format: expected an EZC4, EZC5 or EZC6 header");
     }
     
     uint32_t slotCount = readCount(in, "global slot count");
@@ -410,7 +411,7 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::deserialize(std::istream& 
         outGlobalSlotNames.push_back(readString(in));
     }
 
-    auto function = readFunction(in, 0);
+    auto function = readFunction(in, 0, tag == "EZC6");
     if (in.peek() != std::char_traits<char>::eof())
         throw std::runtime_error("Corrupt bytecode: trailing data after main function");
     verifyFunction(function, outGlobalSlotNames);
@@ -538,8 +539,10 @@ void BytecodeSerializer::writeFunction(const std::shared_ptr<BytecodeFunction>& 
     uint32_t arity = func->arity;
     out.write(reinterpret_cast<const char*>(&arity), sizeof(arity));
     
-    bool flags[3] = {func->isVariadic, func->isAsync, func->isMethod};
-    out.write(reinterpret_cast<const char*>(flags), sizeof(flags));
+    uint32_t defaults = static_cast<uint32_t>(func->defaultParamCount);
+    out.write(reinterpret_cast<const char*>(&defaults), sizeof(defaults));
+    uint8_t flags = (func->isVariadic ? 1 : 0) | (func->isAsync ? 2 : 0) | (func->isMethod ? 4 : 0);
+    out.write(reinterpret_cast<const char*>(&flags), sizeof(flags));
     
     uint32_t upCount = func->upvalueCount;
     out.write(reinterpret_cast<const char*>(&upCount), sizeof(upCount));
@@ -607,7 +610,7 @@ void BytecodeSerializer::writeFunction(const std::shared_ptr<BytecodeFunction>& 
     }
 }
 
-std::shared_ptr<BytecodeFunction> BytecodeSerializer::readFunction(std::istream& in, int depth) {
+std::shared_ptr<BytecodeFunction> BytecodeSerializer::readFunction(std::istream& in, int depth, bool extended) {
     if (depth > EZC_MAX_NEST_DEPTH)
         throw std::runtime_error("Corrupt bytecode: nested-function recursion too deep");
 
@@ -617,11 +620,20 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::readFunction(std::istream&
 
     func->arity = readPod<uint32_t>(in, "arity");
 
-    bool flags[3];
-    readExact(in, flags, sizeof(flags), "function flags");
-    func->isVariadic = flags[0];
-    func->isAsync = flags[1];
-    func->isMethod = flags[2];
+    if (extended) {
+        func->defaultParamCount = readPod<uint32_t>(in, "default parameter count");
+        uint8_t flags = readPod<uint8_t>(in, "function flags");
+        if (flags & ~7u) throw std::runtime_error("Corrupt bytecode: unknown function flag");
+        func->isVariadic = (flags & 1) != 0;
+        func->isAsync = (flags & 2) != 0;
+        func->isMethod = (flags & 4) != 0;
+    } else {
+        bool flags[3];
+        readExact(in, flags, sizeof(flags), "function flags");
+        func->isVariadic = flags[0];
+        func->isAsync = flags[1];
+        func->isMethod = flags[2];
+    }
 
     func->upvalueCount = readPod<uint32_t>(in, "upvalue count");
     func->localCount   = readPod<uint32_t>(in, "local count");
@@ -689,7 +701,7 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::readFunction(std::istream&
 
     uint32_t nestCount = readCount(in, "nested-function count");
     for (uint32_t i = 0; i < nestCount; ++i) {
-        func->nestedFunctions.push_back(readFunction(in, depth + 1));
+        func->nestedFunctions.push_back(readFunction(in, depth + 1, extended));
     }
 
     return func;

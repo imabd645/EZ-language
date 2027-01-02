@@ -1,0 +1,28 @@
+model Base {
+    init(n) { self.n = n }
+    task add(x, y = 2) { give self.n + x + y }
+    task pack(a, b, c, d) { give self.n + a * 1000 + b * 100 + c * 10 + d }
+    task fail() { throw "expected" }
+}
+model Derived extends Base {
+    init(n) { self.n = n }
+    task add(x, y = 2) { give self.n + x + y + 100 }
+}
+
+task invoke(item, n) { give item.add(n) }
+base = Base(10)
+child = Derived(20)
+repeat i = 1 to 5 {
+    assert(invoke(base, i) == 12 + i, "default value and base receiver")
+    assert(invoke(child, i) == 122 + i, "override at the same call site")
+}
+assert(Base(1).pack(1, 2, 3, 4) == 1235, "temporary receiver and argument order")
+bound = base.add
+assert(bound(4, 5) == 19, "saved bound method")
+caught = false
+try { base.fail() } catch e { caught = true }
+assert(caught and invoke(base, 2) == 14, "dispatch after a caught error")
+task replacement(x) { give x * 3 }
+base.add = replacement
+assert(invoke(base, 3) == 9, "callable field shadows the cached method")
+out "PASS method dispatch"

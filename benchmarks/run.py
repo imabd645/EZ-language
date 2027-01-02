@@ -26,6 +26,10 @@ RUNTIME_CHECKS = {
     "recursion": 317811,
     "captured": 45000750000,
     "methods": 125000250000,
+    "direct": 125000250000,
+    "bound": 125000250000,
+    "plain": 125000250000,
+    "four": 125000250000,
 }
 STRING_CHECKS = {
     "convert": 300000,

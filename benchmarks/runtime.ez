@@ -46,6 +46,30 @@ task capturedCalls() {
 model Counter {
     init() { self.value = 0 }
     task add(n) { self.value = self.value + n }
+    task echo(n) { give n }
+    task fourth(a, b, c, d) { give d }
+}
+
+task echoValue(n) { give n }
+
+task dispatchCalls(mode) {
+    counter = Counter()
+    total = 0
+    when mode == "direct" {
+        repeat i = 1 to 500000 { total += counter.echo(i) }
+    }
+    when mode == "bound" {
+        saved = counter.echo
+        repeat i = 1 to 500000 { total += saved(i) }
+    }
+    when mode == "plain" {
+        plain = echoValue
+        repeat i = 1 to 500000 { total += plain(i) }
+    }
+    when mode == "four" {
+        repeat i = 1 to 500000 { total += counter.fourth(1, 2, 3, i) }
+    }
+    give total
 }
 
 task methods() {
@@ -60,3 +84,7 @@ when name == "transient" { out transientStrings() }
 when name == "recursion" { out fib(28) }
 when name == "captured" { out capturedCalls() }
 when name == "methods" { out methods() }
+when name == "direct" { out dispatchCalls(name) }
+when name == "bound" { out dispatchCalls(name) }
+when name == "plain" { out dispatchCalls(name) }
+when name == "four" { out dispatchCalls(name) }

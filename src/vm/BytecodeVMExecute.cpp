@@ -3518,10 +3518,12 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         uint16_t icIdx = READ_SHORT();
                         uint8_t argCount = READ_BYTE();
                         Value* start = stackTop - (argCount + 1);
-                        Value receiver = *start;
+                        // Borrow the receiver for lookup. The stack owns it until
+                        // the arguments are shifted or the callee replaces it.
+                        const Value& receiver = *start;
                         
                         if (__builtin_expect(receiver.isInstance(), 1)) {
-                            auto inst = receiver.asInstance();
+                            const auto& inst = std::get<Value::InstancePtr>(receiver.m_data);
                             ICCacheEntry* ic = inlineCache(icIdx);
                             
                             Value methodVal;
@@ -3540,10 +3542,10 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                         ic->klass = inst->klass.get();
                                         ic->methodValue = val;
                                     }
-                                    methodVal = val;
+                                    methodVal = std::move(val);
                                     isGenuineMethod = true;
                                 } else if (!val.isNil()) {
-                                    methodVal = val;
+                                    methodVal = std::move(val);
                                 } else {
                                     Value hook = findGetattrHook(receiver, propName);
                                     if (hook.isCallable()) {
@@ -3570,25 +3572,19 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 for (int i = (int)argCount; i >= 0; --i) {
                                     start[i + 1] = std::move(start[i]);
                                 }
-                                *start = methodVal;
                                 stackTop++;
-                                this->stackTop = stackTop;
-                                if (dispatchCall(methodVal, argCount + 1, false, ip)) {
-                                    LOAD_FRAME();
-                                } else {
-                                    REFRESH_FRAME();
-                                }
-                                stackTop = this->stackTop;
-                            } else {
-                                *start = methodVal;
-                                this->stackTop = stackTop;
-                                if (dispatchCall(methodVal, argCount, false, ip)) {
-                                    LOAD_FRAME();
-                                } else {
-                                    REFRESH_FRAME();
-                                }
-                                stackTop = this->stackTop;
+                                ++argCount;
                             }
+                            // Keep the selected callable in its stack slot across
+                            // dispatch, even when a callback changes the cache.
+                            *start = std::move(methodVal);
+                            this->stackTop = stackTop;
+                            if (dispatchCall(*start, argCount, false, ip)) {
+                                LOAD_FRAME();
+                            } else {
+                                REFRESH_FRAME();
+                            }
+                            stackTop = this->stackTop;
                         } else if (receiver.isClass()) {
                             auto klass = receiver.asClass();
                             const std::string& propName = std::get<std::string>(frame->function->chunk.getConstant(nameIdx).value);
@@ -3631,7 +3627,7 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             receiver.asIterator()->markShared();
                             const std::string& propName = std::get<std::string>(frame->function->chunk.getConstant(nameIdx).value);
                             if (propName == "iter" && argCount == 0) {
-                                *start = receiver;
+                                // The receiver is already the result.
                                 stackTop = start + 1;
                             } else if (propName == "next" && argCount == 0) {
                                 Value nextValue;

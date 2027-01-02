@@ -256,6 +256,12 @@ if(BUILD_TESTING)
     add_bytecode_roundtrip(HandwrittenTests/oop_62_nil_default_field.ez)
     add_bytecode_roundtrip(HandwrittenTests/oop_62_structs_enums.ez)
 
+    add_bytecode_roundtrip(HandwrittenTests/bug_cached.ez)
+    add_bytecode_roundtrip(HandwrittenTests/bug_cached_inherited.ez)
+    add_bytecode_roundtrip(HandwrittenTests/decorator_56_builtins.ez)
+    add_bytecode_roundtrip(HandwrittenTests/decorator_57_cached_edge.ez)
+    add_bytecode_roundtrip(HandwrittenTests/oop_63_decorators.ez)
+
     function(add_cli_smoke_test name mode)
         add_test(NAME ${name}
             COMMAND "${CMAKE_COMMAND}"

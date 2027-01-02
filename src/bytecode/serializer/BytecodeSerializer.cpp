@@ -541,7 +541,8 @@ void BytecodeSerializer::writeFunction(const std::shared_ptr<BytecodeFunction>& 
     
     uint32_t defaults = static_cast<uint32_t>(func->defaultParamCount);
     out.write(reinterpret_cast<const char*>(&defaults), sizeof(defaults));
-    uint8_t flags = (func->isVariadic ? 1 : 0) | (func->isAsync ? 2 : 0) | (func->isMethod ? 4 : 0);
+    uint8_t flags = (func->isVariadic ? 1 : 0) | (func->isAsync ? 2 : 0) |
+                    (func->isMethod ? 4 : 0) | (func->hasCached ? 8 : 0);
     out.write(reinterpret_cast<const char*>(&flags), sizeof(flags));
     
     uint32_t upCount = func->upvalueCount;
@@ -623,10 +624,11 @@ std::shared_ptr<BytecodeFunction> BytecodeSerializer::readFunction(std::istream&
     if (extended) {
         func->defaultParamCount = readPod<uint32_t>(in, "default parameter count");
         uint8_t flags = readPod<uint8_t>(in, "function flags");
-        if (flags & ~7u) throw std::runtime_error("Corrupt bytecode: unknown function flag");
+        if (flags & ~15u) throw std::runtime_error("Corrupt bytecode: unknown function flag");
         func->isVariadic = (flags & 1) != 0;
         func->isAsync = (flags & 2) != 0;
         func->isMethod = (flags & 4) != 0;
+        func->hasCached = (flags & 8) != 0;
     } else {
         bool flags[3];
         readExact(in, flags, sizeof(flags), "function flags");

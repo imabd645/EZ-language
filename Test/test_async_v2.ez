@@ -1,6 +1,10 @@
+started = []
 async task fetchAsync(id) {
     out "Starting fetch for " + str(id)
-    wait(1000) // simulate work
+    push(started, id)
+    await waitAsync(1000)
+    # Verify overlap without a scheduling-sensitive upper bound on elapsed time.
+    assert(len(started) >= 2, "both tasks should start before either completes")
     give "Data for " + str(id)
 }
 
@@ -18,12 +22,13 @@ end = clock()
 
 out "R1: " + r1
 out "R2: " + r2
-out "Time taken: " + str(end - start) + "s (Should be ~1s if parallel)"
+assert(r1 == "Data for 1" and r2 == "Data for 2", "awaited results")
+out "Time taken: " + str(end - start) + " ms"
 
 out ""
 out "2. Testing Async Expression..."
 f3 = async {
-    wait(1000)
+    await waitAsync(1000)
     give "Async Block Result"
 }
 out "Awaiting block..."
@@ -42,10 +47,11 @@ async task gcStressor() {
 }
 
 out "Launching multiple background tasks..."
-repeat i=1 to  10 {
-    gcStressor()
+jobs = []
+repeat i = 1 to 10 {
+    push(jobs, gcStressor())
 }
-wait(1000)
-out "Manual GC trigger..."
-// GC is automatic but we can just wait
+repeat i = 0 to len(jobs) - 1 {
+    await jobs[i]
+}
 out "SUCCESS"

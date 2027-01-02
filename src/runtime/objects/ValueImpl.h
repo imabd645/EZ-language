@@ -3,6 +3,7 @@
 #include "runtime/NumberFormat.h"
 #include <limits>
 #include <sstream>
+#include <string_view>
 
 // --- Value Method Implementations (at the end for type completion) ---
 
@@ -17,68 +18,26 @@ inline std::vector<uint8_t>& Value::asBuffer() const { try{return std::get<Buffe
 
 // --- Value String Implementations ---
 //
-// Strings of 14 characters or more are interned so repeated occurrences share
-// one allocation. The pool is thread_local, which is only sound while the
-// pooled strings do not outlive the thread that made them -- and they do: a
-// worker's result, and its error message, are handed to whoever awaits it.
-//
-// When such a worker exited, mingw's TLS teardown destroyed this map from
-// LdrShutdownThread and faulted inside ~unordered_map, taking the process with
-// it. A single spawned task that threw crashed roughly one run in three; twelve
-// of them crashed almost always.
-//
-// So worker threads do not intern at all: they allocate the string directly and
-// leave no pool behind to tear down. Only the main thread, whose pool is
-// destroyed at process exit like any other global, keeps the fast path.
-// Interning is a memory optimisation, never an identity guarantee -- nothing
-// compares strings by pointer -- so skipping it changes no behaviour.
-//
-// Interning is OPT-IN (g_stringInternEnabled defaults to false) and cli_main()
-// is the only caller of ez_enable_string_interning(). It was the other way round
-// once -- on by default, with every thread-creation site expected to switch it
-// off -- which only protected threads this codebase creates. The web server's
-// workers live inside http_accel.dll, interned freely, and crashed in this map's
-// destructor on the way out. Opt-in makes a thread safe unless someone has
-// deliberately said otherwise. See Runtime.cpp.
-extern thread_local std::unordered_map<std::string, std::weak_ptr<std::string>> globalStringPool;
-extern thread_local bool g_stringInternEnabled;
+// Strings shorter than 14 bytes are inline. Only the CLI main thread opts
+// into sharing longer strings. Workers must never initialize the thread-local
+// pool during a callback (see the MinGW teardown issue in Runtime.cpp).
+Value::StringPtr ezMakeLongString(std::string_view text);
 
 inline Value::Value(const std::string& val) {
-    if (val.length() < 14) {
-        m_data = ShortString(val.c_str(), val.length());
-    } else if (!g_stringInternEnabled) {
-        m_data = std::make_shared<std::string>(val);
+    if (val.size() < 14) {
+        m_data = ShortString(val.data(), val.size());
     } else {
-        auto it = globalStringPool.find(val);
-        if (it != globalStringPool.end() && !it->second.expired()) {
-            m_data = it->second.lock();
-        } else {
-            auto ptr = std::make_shared<std::string>(val);
-            globalStringPool[val] = ptr;
-            m_data = ptr;
-        }
+        m_data = ezMakeLongString(val);
     }
 }
 
 inline Value::Value(const char* val) {
-    if (!val) {
-        return;
-    }
-    size_t len = std::strlen(val);
+    if (!val) return;
+    const size_t len = std::strlen(val);
     if (len < 14) {
         m_data = ShortString(val, len);
-    } else if (!g_stringInternEnabled) {
-        m_data = std::make_shared<std::string>(val, len);
     } else {
-        std::string sval(val, len);
-        auto it = globalStringPool.find(sval);
-        if (it != globalStringPool.end() && !it->second.expired()) {
-            m_data = it->second.lock();
-        } else {
-            auto ptr = std::make_shared<std::string>(std::move(sval));
-            globalStringPool[*ptr] = ptr;
-            m_data = ptr;
-        }
+        m_data = ezMakeLongString(std::string_view(val, len));
     }
 }
 

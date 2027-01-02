@@ -1,0 +1,19 @@
+# Keep more distinct strings live than the pool has slots. A cache collision
+# must never change a live value or hand back another string's bytes.
+saved = []
+repeat i = 1 to 10000 {
+    push(saved, join(["pool-test-prefix-", str(i)], ""))
+}
+gc_collect()
+repeat i = 1 to 10000 {
+    expected = "pool-test-prefix-" + str(i)
+    assert(saved[i - 1] == expected, "eviction changed a live string")
+    assert(join(["pool-test-prefix-", str(i)], "") == expected, "wrong string after eviction")
+}
+
+prefix = "embedded-zero-" + chr(0)
+leftText = join([prefix, "a"], "")
+rightText = join([prefix, "b"], "")
+assert(leftText != rightText, "embedded zero must not truncate a cache key")
+assert(leftText == join([prefix, "a"], ""), "same bytes must compare equal")
+out "PASS string pool eviction"

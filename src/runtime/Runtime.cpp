@@ -6,10 +6,12 @@
 #include "runtime/Value.h"
 #include "gc/CycleCollector.h"
 #include "runtime/objects/EZShape.h"
+#include <string_view>
+#include <vector>
 
 // ── Thread-local string interning pool ───────────────────────────────────────
 //
-// Only the main thread interns. Destroying this map during thread teardown
+// Only the main thread interns. Destroying the old map during thread teardown
 // crashes the process, because the strings it hands out outlive the thread that
 // made them -- see the long note in ValueImpl.h.
 //
@@ -27,8 +29,23 @@
 //     #11 pthread_create_wrapper  from http_accel.dll
 // Defaulting to false makes every thread safe by construction -- including ones
 // created by a library we do not control, and any added later.
-thread_local std::unordered_map<std::string, std::weak_ptr<std::string>> globalStringPool;
-thread_local bool g_stringInternEnabled = false;
+static thread_local bool g_stringInternEnabled = false;
+
+Value::StringPtr ezMakeLongString(std::string_view text) {
+    if (!g_stringInternEnabled) return std::make_shared<std::string>(text);
+
+    // The old weak map still owned every key after its string expired.
+    // Cache only weak references and cap the retained control blocks.
+    // A collision can evict a live entry, so always compare the full bytes.
+    constexpr size_t slotCount = 4096;
+    static thread_local std::vector<std::weak_ptr<std::string>> slots(slotCount);
+    auto& slot = slots[std::hash<std::string_view>{}(text) % slotCount];
+    if (auto current = slot.lock(); current && text == *current) return current;
+
+    auto created = std::make_shared<std::string>(text);
+    slot = created;
+    return created;
+}
 
 // Turn interning on for the calling thread. Only ever called for the main
 // thread, whose pool is torn down at process exit like any other global.

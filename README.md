@@ -18,7 +18,7 @@
 [![Platform](https://img.shields.io/badge/platform-Cross--Platform-lightgrey.svg?style=flat-square)](https://github.com/imabd645/EZ-language)
 [![Language](https://img.shields.io/badge/written%20in-C%2B%2B17-orange.svg?style=flat-square)](https://github.com/imabd645/EZ-language)
 
-[EZ 5.7.0 release notes](docs/release-notes-v5.7.0.md)
+[EZ 5.7.0 release notes](docs/release-notes-v5.7.0.md) | [VM roadmap](docs/roadmap.md) | [Benchmarks](benchmarks/README.md)
 
 [Quick Start](#-quick-start) · [Syntax Guide](#-language-syntax) · [Type Checker](#-optional-static-type-checker) · [Built-ins](#-built-in-functions-c-runtime) · [OOP](#-object-oriented-programming) · [Async](#-async--concurrency) · [Native FFI](#-native-ffi) · [GUI](#-gui-framework) · [Bundling](#-bundling-standalone-executables)
 

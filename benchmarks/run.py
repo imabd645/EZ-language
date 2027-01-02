@@ -1,0 +1,180 @@
+"""Validate and time the EZ VM workloads in fresh processes."""
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import random
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+try:
+    import psutil
+except ImportError:
+    psutil = None
+
+HERE = Path(__file__).resolve().parent
+BUILD = HERE.parent / "build"
+TIMEOUT = 30
+EXPECTED = {
+    "startup": 0,
+    "arithmetic": 500000500000,
+    "recursion": 121393,
+    "arrays": 5000050000,
+    "dictionaries": 99900000,
+    "strings": 588894,
+    "methods": 5000050000,
+    "serial": 125000500000,
+    "workers": 125000500000,
+}
+
+
+def version(executable, flag="--version"):
+    result = subprocess.check_output([executable, flag], stderr=subprocess.STDOUT,
+                                     text=True, timeout=TIMEOUT)
+    return result.strip().splitlines()[0].split("  Copyright")[0]
+
+
+def runtimes(args, directory):
+    ez = args.ez.resolve()
+    source = HERE / "workloads.ez"
+    copy = directory / source.name
+    shutil.copyfile(source, copy)
+    subprocess.run([ez, copy, "--compile"], check=True, timeout=TIMEOUT)
+    commands = {
+        "EZ": [ez, source],
+        "EZC": [ez, copy.with_suffix(".ezc")],
+        "Python": [sys.executable, HERE / "workloads.py"],
+    }
+    versions = [version(ez), platform.python_implementation() + " " + platform.python_version()]
+    local = BUILD / "bench-tools/mingw64/bin/lua.exe"
+    lua = args.lua or (local if local.exists() else shutil.which("lua") or shutil.which("lua5.4"))
+    if lua:
+        commands["Lua"] = [lua, HERE / "workloads.lua"]
+        versions.append(version(lua, "-v"))
+    else:
+        print("Skipping Lua (missing executable).")
+    node = shutil.which("node")
+    if node:
+        commands["Node"] = [node, "--jitless", HERE / "workloads.cjs"]
+        versions.append("Node " + version(node) + " (interpreter only)")
+    else:
+        print("Skipping Node (missing executable).")
+    return commands, versions
+
+
+def memory_run(command):
+    peak = 0
+    deadline = time.monotonic() + TIMEOUT
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            child = psutil.Process(proc.pid)
+            while proc.poll() is None and time.monotonic() < deadline:
+                info = child.memory_info()
+                peak = max(peak, getattr(info, "peak_wset", info.rss))
+                time.sleep(0.001)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+        try:
+            stdout, stderr = proc.communicate(timeout=max(0.1, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise
+    return proc.returncode, stdout, stderr, peak / 2**20 if peak else None
+
+
+def run(command, case, memory=False):
+    command = [*command, case]
+    if memory:
+        status, stdout, stderr, value = memory_run(command)
+    else:
+        start = time.perf_counter_ns()
+        result = subprocess.run(command, capture_output=True, timeout=TIMEOUT)
+        value = (time.perf_counter_ns() - start) / 1e6
+        status, stdout, stderr = result.returncode, result.stdout, result.stderr
+    if status or stdout.strip() != str(EXPECTED[case]).encode():
+        raise RuntimeError(f"{command} expected {EXPECTED[case]}, got {stdout!r} "
+                           f"(exit {status})\n{stderr.decode(errors='replace')}")
+    return value
+
+
+def measure(args, directory):
+    commands, versions = runtimes(args, directory)
+    print(", ".join(versions), flush=True)
+    jobs = [(case, name) for case in EXPECTED for name in commands
+            if (case, name) != ("workers", "Lua")]
+    results = {case: {} for case in EXPECTED}
+    for case, name in jobs:
+        results[case][name] = {"samples_ms": []}
+    rng = random.Random(570)
+    for index in range(args.warmups + args.runs):
+        rng.shuffle(jobs)
+        for case, name in jobs:
+            elapsed = run(commands[name], case)
+            if index >= args.warmups:
+                results[case][name]["samples_ms"].append(elapsed)
+        print(f"Completed round {index + 1} of {args.warmups + args.runs}", flush=True)
+    if not psutil:
+        print("Skipping memory sampling (psutil unavailable).")
+    for case, name in jobs:
+        cell = results[case][name]
+        cell["median_ms"] = statistics.median(cell["samples_ms"])
+        if psutil:
+            cell["peak_mib"] = run(commands[name], case, memory=True)
+    return {
+        "system": f"{platform.system()} {platform.release()} {platform.machine()}, "
+                  f"{os.cpu_count()} logical CPUs",
+        "versions": versions, "runtimes": list(commands), "runs": args.runs,
+        "warmups": args.warmups, "results": results,
+    }
+
+
+def report(data):
+    names = data["runtimes"]
+    lines = ["# EZ VM benchmark results", "", data["system"], "",
+             ", ".join(data["versions"]), "",
+             f"Warmup rounds per case and runtime = {data['warmups']}. "
+             f"Measured rounds = {data['runs']}. All checksums passed.", "",
+             "Times include startup and shutdown. EZ reads source and EZC loads saved "
+             "bytecode. A dash indicates an unavailable measurement."]
+    metrics = [("median_ms", "Median elapsed time (ms)")]
+    if psutil:
+        metrics.append(("peak_mib", "Sampled peak resident memory (MiB, one separate launch)"))
+    for key, title in metrics:
+        lines.extend(["", "## " + title, "", "| Workload | " + " | ".join(names) + " |",
+                      "| --- |" + " ---: |" * len(names)])
+        for case, cells in data["results"].items():
+            values = [cells.get(name, {}).get(key) for name in names]
+            row = [f"{x:.2f}" if x is not None else "-" for x in values]
+            lines.append(f"| {case} | " + " | ".join(row) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ez", type=Path, default=BUILD / ("ez.exe" if os.name == "nt" else "ez"))
+    parser.add_argument("--lua", help="Lua interpreter path")
+    parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--warmups", type=int, default=1)
+    parser.add_argument("--output", type=Path, default=BUILD / "benchmarks")
+    args = parser.parse_args()
+    if args.runs < 1 or args.warmups < 0:
+        parser.error("runs must be positive and warmups must be nonnegative")
+    if not args.ez.is_file():
+        parser.error(f"Missing {args.ez}. Use --ez to select an existing interpreter.")
+    with tempfile.TemporaryDirectory() as directory:
+        data = measure(args, Path(directory))
+    args.output.mkdir(parents=True, exist_ok=True)
+    markdown = report(data)
+    (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    (args.output / "results.md").write_text(markdown, encoding="utf-8")
+    print(markdown)
+
+
+if __name__ == "__main__":
+    main()

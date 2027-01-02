@@ -1,0 +1,69 @@
+# Each process runs one workload. The runner verifies the result.
+task sumRange(n) {
+    total = 0
+    repeat i = 1 to n { total += i }
+    give total
+}
+
+task fib(n) {
+    when n < 2 { give n }
+    give fib(n - 1) + fib(n - 2)
+}
+
+task arrays() {
+    itemsList = []
+    repeat i = 1 to 100000 { push(itemsList, i) }
+    total = 0
+    repeat i = 0 to 99999 { total += itemsList[i] }
+    give total
+}
+
+task dictionaries() {
+    table = {}
+    keysList = []
+    repeat i = 0 to 999 {
+        key = "k" + str(i)
+        push(keysList, key)
+        table[key] = i
+    }
+    total = 0
+    repeat i = 0 to 199999 { total += table[keysList[i % 1000]] }
+    give total
+}
+
+task strings() {
+    parts = []
+    repeat i = 1 to 100000 { push(parts, str(i)) }
+    give len(join(parts, ","))
+}
+
+model Counter {
+    init() { self.value = 0 }
+    task add(n) { self.value = self.value + n }
+}
+
+task methods() {
+    counter = Counter()
+    repeat i = 1 to 100000 { counter.add(i) }
+    give counter.value
+}
+
+task workers() {
+    a = spawn(sumRange, 250000)
+    b = spawn(sumRange, 250000)
+    c = spawn(sumRange, 250000)
+    d = spawn(sumRange, 250000)
+    results = awaitAll([a, b, c, d])
+    give results[0] + results[1] + results[2] + results[3]
+}
+
+name = argv[0]
+when name == "startup" { out 0 }
+when name == "arithmetic" { out sumRange(1000000) }
+when name == "recursion" { out fib(26) }
+when name == "arrays" { out arrays() }
+when name == "dictionaries" { out dictionaries() }
+when name == "strings" { out strings() }
+when name == "methods" { out methods() }
+when name == "serial" { out sumRange(250000) + sumRange(250000) + sumRange(250000) + sumRange(250000) }
+when name == "workers" { out workers() }

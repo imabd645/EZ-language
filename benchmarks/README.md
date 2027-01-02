@@ -1,0 +1,61 @@
+# EZ VM benchmarks
+
+Run from the repository root using Python 3.9+ and an existing EZ build.
+
+```powershell
+python benchmarks/run.py --runs 7 --warmups 1
+```
+
+The runner uses `build/ez.exe` on Windows and `build/ez` elsewhere. Use
+`--ez PATH` to select another build. It compiles a temporary copy of the
+workload to EZC once, outside the timed runs. Both EZ columns use the same VM.
+
+- The Python column uses the interpreter running the driver.
+- Use standard Lua 5.4+ via `--lua PATH`. Discovery checks
+  `build/bench-tools/mingw64/bin/lua.exe`, then `lua` and `lua5.4` on PATH.
+- The JavaScript column uses `node --jitless` on PATH. Use a recent Node
+  release with worker threads.
+- Missing Lua or Node executables are reported and skipped. Install the
+  optional Python package `psutil` for process memory measurements.
+
+Results go to `build/benchmarks/results.md` and `results.json`. For comparisons,
+use separate output directories such as `--output build/before` and
+`--output build/after`. JSON includes every timed sample. To check correctness
+quickly, use `--runs 1 --warmups 0`.
+
+## Workloads
+
+| Case | Work per launch |
+| --- | --- |
+| startup | Load the workload program, select a case and print zero. |
+| arithmetic | Sum integers from 1 through 1,000,000. |
+| recursion | Compute Fibonacci(26) recursively without memoization. |
+| arrays | Append 100,000 integers and sum them by index. |
+| dictionaries | Insert 1,000 string keys and read them cyclically 200,000 times. |
+| strings | Convert 100,000 integers to decimal, join with commas and measure length. |
+| methods | Call a counter's addition method 100,000 times. |
+| serial | Sum 1 through 250,000 four times in sequence. |
+| workers | Run the same four sums in separate threads and collect the results. |
+
+## Reading the results
+
+Each round shuffles runtime and workload pairs with a reproducible seed.
+Each launch must finish within 30 seconds, exit successfully and print the
+expected checksum. A warmup primes filesystem caches. Every measured process
+starts fresh. Median time includes startup, workload loading, execution, output
+and shutdown. The startup row provides context and stays in the other timings.
+Use larger workloads or profiling to investigate small differences.
+
+Compare workers with serial within the same runtime. The worker case includes
+thread startup. EZ uses `spawn` and `awaitAll`, Python uses `threading.Thread`,
+and Node uses worker threads. Standard Lua has no equivalent thread API.
+The default CPython build serializes Python execution under its global
+interpreter lock. Scheduling, worker setup and runtime differences all affect
+the result.
+
+Memory comes from one extra process per case, sampled approximately every
+millisecond. The runner reads the peak working set on Windows and resident
+size elsewhere. Measurements include the interpreter and all its threads.
+Short-lived peaks can be missed. A dash means no measurement was available.
+
+See the [5.7.0 baseline](baseline-v5.7.0.md) and the [VM roadmap](../docs/roadmap.md).

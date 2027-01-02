@@ -13,6 +13,26 @@
 #include "runtime/NumberFormat.h"
 #include <sstream>
 
+namespace {
+template<typename Edit>
+bool editAt(EZArray& array, long long index, bool allowEnd, Edit edit) {
+    const auto valid = [=](size_t size) {
+        return index >= 0 && (static_cast<uint64_t>(index) < size ||
+                              (allowEnd && static_cast<uint64_t>(index) == size));
+    };
+    // Avoid materializing a lazy range for an invalid index. Check again
+    // under the writer lock in case a worker has since shortened the array.
+    if (!valid(array.size())) return false;
+    bool changed = false;
+    array.modifyElements([&](auto& elements) {
+        if (!valid(elements.size())) return;
+        edit(elements, static_cast<size_t>(index));
+        changed = true;
+    });
+    return changed;
+}
+} // namespace
+
 void registerArrayBuiltins(RuntimeContext& interp) {
     interp.defineGlobal("len", Value::makeNativeFunction("len", 1,
             [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
@@ -51,18 +71,10 @@ void registerArrayBuiltins(RuntimeContext& interp) {
                 auto& arr = *args[0].asArrayPtr();
                 const auto index = args[1].asInteger();
                 Value removed;
-                bool found = false;
-                // Reject invalid offsets before materializing a lazy range.
-                // A worker can shrink the array before we acquire the write lock.
-                if (index >= 0 && static_cast<uint64_t>(index) < arr.size()) {
-                    arr.modifyElements([&](auto& elements) {
-                        const auto offset = static_cast<size_t>(index);
-                        if (offset >= elements.size()) return;
-                        removed = std::move(elements[offset]);
-                        elements.erase(elements.begin() + offset);
-                        found = true;
-                    });
-                }
+                const bool found = editAt(arr, index, false, [&](auto& elements, size_t offset) {
+                    removed = std::move(elements[offset]);
+                    elements.erase(elements.begin() + offset);
+                });
                 if (!found) interp.runtimeError("remove() index out of bounds", 0, "");
                 return removed;
             }));
@@ -72,9 +84,13 @@ void registerArrayBuiltins(RuntimeContext& interp) {
                 if (!args[0].isArray()) { interp.runtimeError("insert() expects array as first argument", 0, ""); return Value(); }
                 if (!args[1].isNumber()) { interp.runtimeError("insert() expects number index as second argument", 0, ""); return Value(); }
                 auto& arr = *args[0].asArrayPtr();
-                int index = static_cast<int>(args[1].asNumber());
-                if (index < 0 || index > static_cast<int>(arr.size())) { interp.runtimeError("insert() index out of bounds", 0, ""); return Value(); }
-                arr.insert(index, args[2]);
+                const bool inserted = editAt(arr, args[1].asInteger(), true, [&](auto& elements, size_t offset) {
+                    elements.insert(elements.begin() + offset, args[2]);
+                });
+                if (!inserted) {
+                    interp.runtimeError("insert() index out of bounds", 0, "");
+                    return Value();
+                }
                 return args[0];
             }));
 

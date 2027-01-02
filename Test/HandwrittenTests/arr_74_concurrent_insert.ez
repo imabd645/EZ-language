@@ -1,0 +1,33 @@
+# One worker alternates between empty and nonempty. Each successful insert
+# creates exactly one item that its caller can subsequently remove.
+task toggle(data) {
+    repeat i = 1 to 30000 {
+        pop(data)
+        push(data, 1)
+    }
+    give 1
+}
+
+task insertAtOne(data) {
+    repeat i = 1 to 30000 {
+        inserted = false
+        try {
+            insert(data, 1, 1)
+            inserted = true
+        } catch e {
+            assert(contains(str(e), "index out of bounds"), "unexpected insert error")
+        }
+        when inserted { pop(data) }
+    }
+    give 1
+}
+
+data = [1]
+a = spawn(toggle, data)
+b = spawn(insertAtOne, data)
+results = awaitAll([a, b])
+assert(len(data) == 1 and data[0] == 1, "every successful insert must add one element")
+alias = insert(data, 1, 4)
+insert(alias, 1, 2)
+assert(len(data) == 3 and data[1] == 2 and data[2] == 4, "insertion order and alias")
+out "PASS concurrent insert"

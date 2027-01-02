@@ -528,7 +528,8 @@ void BytecodeSerializer::readChunk(Chunk& chunk, std::istream& in) {
                 // Tag outside the known enum range -> the stream is corrupt.
                 throw std::runtime_error("Corrupt bytecode: unknown constant type tag");
         }
-        chunk.addConstant(c);
+        // Serialized instructions already address these exact slots.
+        chunk.constants.push_back(std::move(c));
     }
 }
 

@@ -1,0 +1,7 @@
+# Reuse literals from before and after the constant index is created.
+a = ["one", "two", "three", "four", "five", "six", "seven", "eight"]
+b = ["nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen"]
+c = ["seventeen", "one", "eight", "twelve", "sixteen", "seventeen"]
+assert(c[0] == c[5] and c[1] == a[0] and c[2] == a[7], "early constants")
+assert(c[3] == b[3] and c[4] == b[7], "later constants")
+out [42, 42.5, "42", 42, "42", 42.5]

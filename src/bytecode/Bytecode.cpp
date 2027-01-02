@@ -7,22 +7,44 @@
 // Chunk Implementation
 // ============================================================================
 
+namespace {
+bool poolable(const Constant& c) {
+    using Type = Constant::Type;
+    return c.type == Type::NIL || c.type == Type::BOOL || c.type == Type::INT ||
+           c.type == Type::DOUBLE || c.type == Type::STRING;
+}
+
+size_t constantHash(const Constant& c) {
+    size_t hash = 0;
+    switch (c.type) {
+        case Constant::Type::BOOL: hash = std::hash<bool>{}(std::get<bool>(c.value)); break;
+        case Constant::Type::INT: hash = std::hash<long long>{}(std::get<long long>(c.value)); break;
+        case Constant::Type::DOUBLE: hash = std::hash<double>{}(std::get<double>(c.value)); break;
+        case Constant::Type::STRING: hash = std::hash<std::string>{}(std::get<std::string>(c.value)); break;
+        default: break;
+    }
+    return hash ^ static_cast<size_t>(c.type);
+}
+}
+
 size_t Chunk::addConstant(const Constant& constant) {
-    if (constant.type == Constant::Type::INT || 
-        constant.type == Constant::Type::DOUBLE ||
-        constant.type == Constant::Type::STRING ||
-        constant.type == Constant::Type::BOOL ||
-        constant.type == Constant::Type::NIL) {
-        
-        for (size_t i = 0; i < constants.size(); ++i) {
-            const auto& c = constants[i];
-            if (c.type == constant.type) {
-                if (c.type == Constant::Type::INT && std::get<long long>(c.value) == std::get<long long>(constant.value)) return i;
-                if (c.type == Constant::Type::DOUBLE && std::get<double>(c.value) == std::get<double>(constant.value)) return i;
-                if (c.type == Constant::Type::STRING && std::get<std::string>(c.value) == std::get<std::string>(constant.value)) return i;
-                if (c.type == Constant::Type::BOOL && std::get<bool>(c.value) == std::get<bool>(constant.value)) return i;
-                if (c.type == Constant::Type::NIL) return i;
+    if (poolable(constant)) {
+        if (constants.size() < 16) {
+            for (size_t i = 0; i < constants.size(); ++i)
+                if (constants[i].value == constant.value) return i;
+        } else {
+            if (!constantIndex) {
+                constantIndex = std::make_unique<ConstantIndex>();
+                for (size_t i = 0; i < constants.size(); ++i)
+                    if (poolable(constants[i])) constantIndex->emplace(constantHash(constants[i]), i);
             }
+            const size_t hash = constantHash(constant);
+            auto range = constantIndex->equal_range(hash);
+            for (auto it = range.first; it != range.second; ++it) {
+                // Variant equality also distinguishes integers, doubles and booleans.
+                if (constants[it->second].value == constant.value) return it->second;
+            }
+            constantIndex->emplace(hash, constants.size());
         }
     }
     constants.push_back(constant);
@@ -41,6 +63,7 @@ void Chunk::writeOp(OpCode op, size_t lineNum) {
 
 void Chunk::resolveConstants() {
     if (!resolvedConstants.empty()) return;
+    constantIndex.reset();
     resolvedConstants.reserve(constants.size());
     for (const auto& c : constants) {
         switch (c.type) {

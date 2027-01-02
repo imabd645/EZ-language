@@ -5,6 +5,7 @@
 #include <vector>
 #include <string>
 #include <variant>
+#include <unordered_map>
 #include <memory>
 #include "runtime/Value.h"
 #include "runtime/DeclarationMetadata.h"
@@ -290,6 +291,10 @@ struct Chunk {
     std::vector<size_t> lines;           // Source line for each bytecode
     std::vector<ICCacheEntry> icEntries; // Inline cache entries
     
+    // Index only larger pools during compilation. Indices survive vector relocation.
+    using ConstantIndex = std::unordered_multimap<size_t, size_t>;
+    std::unique_ptr<ConstantIndex> constantIndex;
+
     // Helper methods
     size_t addConstant(const Constant& constant);
     size_t writeByte(uint8_t byte, size_t line);

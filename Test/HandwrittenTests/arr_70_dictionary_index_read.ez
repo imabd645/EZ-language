@@ -1,0 +1,27 @@
+task readKey(data, key) { give data[key] }
+
+shortKey = "k"
+longKey = "this-key-exceeds-inline-storage"
+table = {"k": 7, "this-key-exceeds-inline-storage": 8}
+assert(table[shortKey] == 7, "inline key")
+assert(table[longKey] == 8, "long key")
+suffix = "inline-storage"
+combined = "this-key-exceeds-" + suffix
+assert(table[combined] == 8, "concatenated key")
+assert(table["this-long-key-is-absent"] == nil, "missing key")
+table[longKey] = 9
+assert(table[combined] == 9, "lookup must observe updates")
+
+table[42] = 10
+table[true] = 11
+assert(table["42"] == 10 and table[42] == 10, "numeric key conversion")
+assert(table["true"] == 11 and table[true] == 11, "boolean key conversion")
+caught = false
+try { readKey(table, []) } catch e { caught = true }
+assert(caught, "invalid dictionary key")
+
+first = spawn(readKey, table, longKey)
+second = spawn(readKey, table, shortKey)
+results = awaitAll([first, second])
+assert(results[0] == 9 and results[1] == 7, "shared dictionary reads")
+out "PASS dictionary index reads"

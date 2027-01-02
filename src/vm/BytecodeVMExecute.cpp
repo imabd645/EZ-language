@@ -4476,10 +4476,17 @@ void BytecodeVM::doIndexGet() {
             throwException("TypeError", "Dictionary key must be a string, number, or bool, got " + idx.typeName());
             return;
         }
-        // Single locked O(1) lookup. This used to copy the WHOLE map
-        // (getMapCopy()) just to read one key, making every dict[key] O(n) --
-        // with a string copy and an atomic refcount bump per copied entry.
-        push(obj.asDictionaryPtr()->get(idx.toString()));
+        // obj and idx own the dictionary and key through the locked lookup.
+        // Reuse stored strings without copying their bytes or allocating a key.
+        const auto& dict = obj.asDictionary();
+        if (const auto* key = std::get_if<Value::StringPtr>(&idx.m_data)) {
+            push(dict.get(**key));
+        } else if (idx.type() == ValueType::CONCAT_STRING) {
+            push(dict.get(*idx.asStringPtr()));
+        } else {
+            // Inline strings and numeric/boolean keys need a std::string.
+            push(dict.get(idx.toString()));
+        }
     } else if (obj.isBuffer()) {
         auto& buf = obj.asBuffer();
         long long i = idx.asInteger();

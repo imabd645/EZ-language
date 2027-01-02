@@ -301,6 +301,7 @@ size_t Chunk::disassembleInstruction(size_t offset, const std::vector<std::strin
     std::cout << std::setw(16) << opcodeName(op) << " ";
     
     switch (op) {
+        case OpCode::LINE:
         case OpCode::LOAD_LOCAL_W:
         case OpCode::STORE_LOCAL_W: {
             uint16_t slot = (uint16_t)((code[offset + 1] << 8) | code[offset + 2]);
@@ -516,12 +517,6 @@ size_t Chunk::disassembleInstruction(size_t offset, const std::vector<std::strin
             return offset + 6;
         }
 
-        case OpCode::LINE: {
-            uint8_t lineNum = code[offset + 1];
-            std::cout << std::setw(4) << (int)lineNum << std::endl;
-            return offset + 2;
-        }
-        
         default:
             std::cout << std::endl;
             return offset + 1;

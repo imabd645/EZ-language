@@ -117,6 +117,64 @@ integers, median time fell from 111.1 to 89.1 ms for source and from 108.6 to
 91.4 ms for EZC. The broader `arrays` workload includes a second loop that
 sums all the elements. Its time fell 6.4% for source and rose 0.6% for EZC.
 
+## Runtime controls
+
+Save the baseline executable before rebuilding. Both interpreters must read
+the same bytecode format. Run the controls from the repository root.
+
+```powershell
+python benchmarks/run.py --runtime --compare-ez build/ez-before-memory.exe --runs 7 --output build/benchmarks/runtime
+```
+
+| Case | Work per launch |
+| --- | --- |
+| cycles | Discard 50 batches of 2,000 self-referencing arrays. Collect after each batch and check that 100,000 cycles were broken. |
+| transient | Create 150,000 distinct strings by joining a prefix and a number. Keep only the latest result. |
+| recursion | Compute Fibonacci(28) recursively. |
+| captured | Call a closure that adds a captured offset 300,000 times. |
+| methods | Call a counter's addition method 500,000 times. |
+
+### Memory and collection results
+
+On Windows 11 x64, the cycle test in `core_217_gc_cycle_purge.ez` exposed
+80 expired entries that stayed in the tracking lists until a second collection.
+After `db926ca`, one collection returned the list to its starting size and kept
+the reachable cycle intact. The 100,000-cycle workload showed no consistent
+change in elapsed time.
+
+The following table isolates `6d41477` against `db926ca`. Each value is the
+median sampled peak process memory in MiB from three source launches. To
+repeat the size sweep, vary the loop limit in `transientStrings()` and the
+numeric suffix of its expected result in `run.py` together.
+
+| Distinct temporary strings | Before | After |
+| ---: | ---: | ---: |
+| 50,000 | 29.45 | 20.43 |
+| 150,000 | 47.02 | 20.43 |
+| 300,000 | 73.67 | 20.43 |
+
+The main thread now caches at most 4,096 weak references. It compares the
+full string before reusing an entry. Collisions can reduce sharing among
+live strings. The limit applies only to the cache.
+
+### Call frame results
+
+The table compares `6d41477` with `04cd971` on Windows 11 x64 using CMake
+Release builds. After one warmup pair, each workload ran nine times per
+build. The two executables ran back-to-back with alternating order. Times
+are medians in milliseconds and include process startup.
+
+| Workload | Source before | Source after | EZC before | EZC after |
+| --- | ---: | ---: | ---: | ---: |
+| Recursion | 733.34 | 657.82 | 714.78 | 603.27 |
+| Captured calls | 433.59 | 347.28 | 432.16 | 372.30 |
+| Methods | 623.94 | 606.53 | 623.47 | 578.78 |
+
+The optimized build finished first in 7 of 9 source runs and 8 of 9 EZC
+runs for recursion. Captured calls improved in 9 of 9 and 7 of 9 runs,
+respectively. Methods improved in only 5 of 9 and 6 of 9 runs. Those
+results are inconclusive for method dispatch.
+
 ## Reading the results
 
 Each round shuffles runtime and workload pairs with a reproducible seed.

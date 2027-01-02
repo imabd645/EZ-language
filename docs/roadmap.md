@@ -43,14 +43,27 @@ It releases the lock before formatting nested containers. Each VM now reuses
 one empty argument buffer between builtin calls. Nested callbacks have their
 own live arguments, and the buffer retains no values between calls.
 
-### 4. Follow the next measured cost
+### 4. Memory and call frames
 
-- **Memory.** Measure allocation counts and lifetimes for growing arrays
-  and large joined strings. Check whether retained capacity or string
-  interning contributes to peak memory before changing storage.
-- **Calls and methods.** Measure frame setup and lookup in recursion and
-  method calls. Check closures, default arguments, overrides and exceptions.
-  Keep mutable caches local to each VM.
+The [runtime controls](../benchmarks/README.md#runtime-controls) exercise
+collection, temporary strings, recursion, closures and method calls.
+
+- **Cycle collection.** Release the collector's temporary references before
+  counting survivors. The regression test keeps a reachable cycle alive
+  while verifying that unreachable entries disappear in one collection.
+- **Temporary strings.** The CLI main thread now uses a bounded pool of weak
+  references. Workers continue to allocate strings independently. Recheck
+  sharing on workloads with many repeated long strings.
+- **Calls.** Synchronous frames take ownership of the prepared function and
+  capture list. An async task prepares its frame in its own VM. Tests cover
+  recursive closures, receiver capture, exceptions and worker isolation.
+
+### 5. Remaining performance investigations
+
+- **Memory.** Profile growing arrays and measure how long unused capacity
+  remains allocated after a large array shrinks.
+- **Methods.** Separate receiver lookup and argument movement from call
+  frame setup. Check overrides, default arguments and exception behavior.
 - **Workers.** Compare serial work with four workers at several input sizes.
   Measure startup and memory per worker. Preserve VM thread ownership and
   close captured upvalues before spawning.

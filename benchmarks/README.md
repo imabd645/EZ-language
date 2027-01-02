@@ -133,6 +133,12 @@ python benchmarks/run.py --runtime --compare-ez build/ez-before-memory.exe --run
 | recursion | Compute Fibonacci(28) recursively. |
 | captured | Call a closure that adds a captured offset 300,000 times. |
 | methods | Call a counter's addition method 500,000 times. |
+| direct | Call an instance method that returns its argument 500,000 times. |
+| bound | Save the same method once, then call it 500,000 times. |
+| plain | Call a local reference to a plain identity function 500,000 times. |
+| four | Pass four positional arguments to a method that returns the last one 500,000 times. |
+| drain | Fill and drain 24 arrays of 25,000 integers. Retain all empty arrays and check the sum. |
+| literals | Build 200,000 arrays of ten elements including four references to a shared array, four long strings and two integers. |
 
 ### Memory and collection results
 
@@ -174,6 +180,103 @@ The optimized build finished first in 7 of 9 source runs and 8 of 9 EZC
 runs for recursion. Captured calls improved in 9 of 9 and 7 of 9 runs,
 respectively. Methods improved in only 5 of 9 and 6 of 9 runs. Those
 results are inconclusive for method dispatch.
+
+### Direct method dispatch
+
+The next comparison isolates `9ce7f43` against `b04b6f1`. The VM borrows
+the receiver from the stack during lookup and moves the selected callable
+into its stack slot. It still performs visibility checks on lookup and
+honors instance fields that shadow a method.
+
+Each row gives median elapsed milliseconds over nine interleaved launches
+per build on Windows 11 x64, with one warmup and a CMake Release build.
+
+| Workload | Source before | Source after | EZC before | EZC after |
+| --- | ---: | ---: | ---: | ---: |
+| Direct method | 102.63 | 85.65 | 104.82 | 84.37 |
+| Four arguments | 114.57 | 99.05 | 111.43 | 99.22 |
+| Counter update | 125.67 | 107.65 | 126.04 | 116.81 |
+| Saved bound method | 104.76 | 98.85 | 102.37 | 98.83 |
+| Plain function | 80.37 | 81.25 | 79.48 | 76.67 |
+
+The direct method workload took 17% less time from source and 20% less
+from EZC. The four-argument case includes the cost of loading three extra
+constants. The saved method and plain function serve as controls.
+
+### Draining arrays
+
+The `drain` workload compares `8784468` with `9ce7f43` on Windows 11 x64.
+The program keeps the empty arrays alive. After five measured launches and
+one warmup, median elapsed time fell from 380.57 to 299.27 ms for source and
+from 385.19 to 288.34 ms for EZC. Across three separate source launches,
+median sampled peak process memory fell from 36.20 to 21.83 MiB.
+
+The final `pop()` releases the buffer when its capacity reaches at least 4,096
+slots. Smaller arrays retain the buffer for reuse. A large array that is
+repeatedly drained and refilled may need more allocations under this policy.
+
+### Concurrent array access on MinGW
+
+Four workers removing the first element of a newly created range exposed
+two separate races. Reading and erasing needed a single writer lock.
+The first acquisition of the lock also had to work when multiple workers
+reached a new array together. The test checks the total and the final size.
+
+After the read and erase operations were combined in `287a9af`, six of 48
+stress runs still failed. Initializing the lock eagerly fixed those failures
+in the next 200 runs. The final MinGW implementation in `62d4357` uses an
+inline Windows slim reader-writer lock. It passed 100 source and 100 EZC
+runs. Other toolchains keep the standard C++ shared mutex.
+
+With five timed launches per build, the cycle workload took 142.51 ms
+from source and 141.43 ms from EZC with the inline lock. The earlier
+explicitly initialized winpthreads lock in `e554041` took 395.37 and
+359.91 ms respectively. These timings include allocation and teardown.
+
+### Worker startup and workload size
+
+These measurements use `62d4357` and the `serial` and `workers` cases in
+`workloads.ez` on Windows 11 x64 with eight logical CPUs. Each case sums
+the integers from 1 to N four times. The table gives median milliseconds
+over seven source launches after one warmup, plus peak MiB sampled in a
+separate launch. Each worker runs its own VM.
+
+| N per sum | Serial ms | Four workers ms | Serial MiB | Four workers MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 25,000 | 38.40 | 43.52 | 20.41 | 44.57 |
+| 250,000 | 56.35 | 49.83 | 20.39 | 44.59 |
+| 2,500,000 | 279.24 | 138.40 | 20.39 | 44.58 |
+
+The smallest workload took longer with workers. At the largest size,
+four workers took about half the time and used about 24 MiB more memory.
+
+### Array literal construction
+
+The `literals` control compares `9cfc84e` against `62d4357` with one warmup
+and seven timed launches per build. On Windows 11 x64 the median fell from
+189.94 to 152.20 ms for source and from 186.63 to 148.49 ms for EZC.
+`MAKE_ARRAY` now moves the consumed operands into the tracked array. The
+instruction encoding and the order of expression evaluation are unchanged.
+
+### Combined results for methods and arrays
+
+The following measurements compare the starting build at `7d249d7` with
+`21b95b1` after all method and array changes. Each case had one warmup and
+five timed launches per build. Memory columns show one separate source run
+per build on this Windows 11 x64 machine. These combined results include
+the change in lock implementation as well as the individual optimizations.
+
+| Workload | Source ms before | Source ms after | EZC ms before | EZC ms after | Source MiB before | Source MiB after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct method | 107.30 | 84.00 | 104.31 | 90.77 | 20.62 | 20.66 |
+| Array literals | 459.94 | 151.15 | 452.11 | 140.40 | 82.46 | 20.89 |
+| Drain arrays | 377.65 | 229.84 | 370.44 | 236.83 | 36.33 | 21.99 |
+| Collect cycles | 267.08 | 127.20 | 268.80 | 127.62 | 52.10 | 21.02 |
+
+The final insertion fix also passed a separate single-thread check. In
+13 alternating pairs of runs, 500,000 insertions and removals at index one
+took a median 204.55 ms before and 203.13 ms after the fix. The difference
+was smaller than the variation between runs.
 
 ## Reading the results
 

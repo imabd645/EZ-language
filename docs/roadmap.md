@@ -58,18 +58,27 @@ collection, temporary strings, recursion, closures and method calls.
   capture list. An async task prepares its frame in its own VM. Tests cover
   recursive closures, receiver capture, exceptions and worker isolation.
 
-### 5. Remaining performance investigations
+### 5. Method dispatch, shared arrays and bytecode
 
-- **Memory.** Profile growing arrays and measure how long unused capacity
-  remains allocated after a large array shrinks.
-- **Methods.** Separate receiver lookup and argument movement from call
-  frame setup. Check overrides, default arguments and exception behavior.
-- **Workers.** Compare serial work with four workers at several input sizes.
-  Measure startup and memory per worker. Preserve VM thread ownership and
-  close captured upvalues before spawning.
-- **Bytecode.** Use instruction counts to choose any simplification. Verify
-  jump targets, stack effects, line mappings and source/EZC equivalence.
-  Retain EZC4 and EZC5 read coverage alongside EZC6 round trips.
+- **[Direct methods](../benchmarks/README.md#direct-method-dispatch).**
+  The VM borrows the receiver during lookup. Direct and bound methods reserve
+  one argument slot for `self`, leaving room for 254 explicit arguments.
+  Tests exercise overrides, callable fields, defaults and caught errors.
+- **[Shared arrays](../benchmarks/README.md#concurrent-array-access-on-mingw).**
+  `pop` and `remove` return the element erased under the same lock. `insert`
+  rechecks its position while holding the writer lock. MinGW arrays use an
+  inline lock ready before the first worker can access the array.
+- **[Array memory](../benchmarks/README.md#draining-arrays).** The last
+  `pop` releases large backing buffers. Profile repeated refill costs and
+  partial shrinkage before adjusting the threshold.
+- **[Workers](../benchmarks/README.md#worker-startup-and-workload-size).**
+  The four-worker benchmark showed a startup cost on small jobs. Investigate
+  per-worker stack allocation while preserving VM ownership, stack safety
+  and closure isolation.
+- **[Bytecode](../benchmarks/README.md#array-literal-construction).**
+  `MAKE_ARRAY` transfers elements straight from the operand stack. Future
+  instruction changes should verify jump targets, stack effects, line
+  mappings, EZC4 and EZC5 compatibility, and EZC6 round trips.
 
 ## 5.9.0 candidate work on predictable type checking
 

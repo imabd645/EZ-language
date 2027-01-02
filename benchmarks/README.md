@@ -52,6 +52,31 @@ sum against seven times the iteration count. Both use the same saved bytecode.
 Omit `--compare-ez` for a single build. Repeat with different iteration counts
 to distinguish launch overhead from the cost of each read.
 
+### Results after the 5.7.0 release
+
+The table compares the original 5.7.0 executable with commit `5ae5fbf` on
+Windows 11 x64. Both were CMake Release builds. To reproduce the comparison,
+use the command above with `--index-reads 1000000 --runs 9`. Times are medians
+in milliseconds for a fresh process, including startup, after one warmup.
+
+| One million iterations | Source before | Source after | EZC before | EZC after |
+| --- | ---: | ---: | ---: | ---: |
+| Local variable | 53.59 | 50.66 | 52.50 | 50.51 |
+| Array element | 241.38 | 171.66 | 247.36 | 163.59 |
+| Short dictionary key | 182.09 | 171.59 | 181.97 | 171.23 |
+| Long dictionary key | 238.31 | 189.74 | 230.86 | 182.45 |
+
+Array reads took 29% less time from source and 34% less from EZC. Long-key
+reads took 20% and 21% less. The short-key differences were close to the
+variation in the local control. Sampled process memory stayed within 0.1 MiB
+of the original build in each case.
+
+The broader workloads include setup and other operations. Across nine
+interleaved measurements of each build, the array workload took 8% less time
+from source and 12% less from EZC. The dictionary workload took 16% less in
+both modes. It reads an array of short keys on each iteration, so both
+operations contribute to its timing.
+
 ## Reading the results
 
 Each round shuffles runtime and workload pairs with a reproducible seed.

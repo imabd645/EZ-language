@@ -12,7 +12,7 @@ bytecode, with Python, Lua and JavaScript for context. The [runner](../benchmark
 checks the answer for every launch. Use same-machine EZ comparisons to decide
 whether a change helped.
 
-### 2. Profile indexed reads first
+### 2. Indexed reads (first changes complete)
 
 The dictionary workload took 112.09 ms from source and 105.53 ms from saved
 bytecode on the baseline machine. It had the highest median in both EZ columns.
@@ -20,15 +20,19 @@ Its loop performs `table[keysList[i % 1000]]`. The disassembly shows `MOD`
 and two consecutive `INDEX_GET` instructions. Total time alone cannot tell
 which operation dominates.
 
-1. Add control cases for array reads alone and repeated reads of a fixed
-   dictionary key. Vary iteration counts to separate setup from loop cost.
-2. Profile [`BytecodeVM::doIndexGet`](../src/vm/BytecodeVMExecute.cpp).
-   Measure dispatch, value copies, key conversion and dictionary locking.
-3. Change one measured bottleneck. Check missing keys, numeric and boolean
-   keys, invalid indices, bounds errors and shared dictionary access. Preserve
-   error types, source locations and thread safety.
-4. Retain the change only if repeated runs show a gain beyond run-to-run
-   variation without a material regression elsewhere.
+The [indexed read controls](../benchmarks/README.md#indexed-read-controls)
+isolate array access and lookup with fixed short and long dictionary keys.
+Two changes to [`BytecodeVM::doIndexGet`](../src/vm/BytecodeVMExecute.cpp)
+passed regression tests and repeated measurements.
+
+- Array reads check bounds and fetch the element under one shared lock. A
+  concurrent resize can no longer turn an in-bounds read into a spurious nil.
+- Dictionary reads reuse stored string data and keep the existing shared
+  lock. Numeric and boolean keys retain their string conversions.
+
+Before making further changes, profile dispatch, value copies and lock
+contention separately. Keep the concurrent resize test and compare source
+and saved bytecode on every change.
 
 ### 3. Follow the next measured cost
 

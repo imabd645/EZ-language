@@ -1,0 +1,25 @@
+# Same bytecode and call sites, independent receivers and field layouts.
+model Left {
+    init() { self.x = 1 }
+    task readValue() { give self.x }
+}
+model Right {
+    init() { self.y = 3  self.x = 2 }
+    task readValue() { give self.x + self.y }
+}
+task exercise(item) {
+    repeat i = 1 to 2000 {
+        item.x = item.x + 1
+        f = item.readValue
+        assert(f() == item.readValue(), "bound and direct calls agree")
+    }
+    give item.readValue()
+}
+assert(exercise(Left()) == 2001, "warm caches")
+a = spawn(exercise, Left())
+b = spawn(exercise, Right())
+c = spawn(exercise, Left())
+assert(exercise(Right()) == 2005, "main VM")
+assert(await a == 2001, "worker A")
+assert(await b == 2005, "worker B")
+assert(await c == 2001, "worker C")

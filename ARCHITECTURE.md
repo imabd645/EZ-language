@@ -288,7 +288,7 @@ links the C++ runtime and bundled third-party libraries where available.
 - CycleCollector (singleton with mutex-protected tracking)
 
 **Thread Safety**:
-- Arrays, Dicts, Instances use `shared_ptr` and are safe to share
+- Arrays, dictionaries and instances share ownership via `shared_ptr`. Use a mutex for compound updates. VMs bypass inline caches once their environment is shared.
 - Mutex class provides explicit synchronization
 - Atomic class provides lock-free operations
 - Channel class provides thread-safe queue

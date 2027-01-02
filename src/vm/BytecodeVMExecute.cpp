@@ -212,6 +212,15 @@ void BytecodeVM::run(size_t targetFrameCount) {
     //
     // When the handler is not ours, the exception is rethrown so it lands on the
     // dispatch level that owns the handler.
+    // Chunks are shared by spawned closures. Once a second VM can use this
+    // environment, bypass mutable cache entries and direct field-vector access.
+    // The normal instance accessors hold prop_mutex during lookup and mutation.
+    auto inlineCache = [this, &frame](uint16_t index) -> ICCacheEntry* {
+        if (globalEnv->globalSlotsNeedSynchronization.load(std::memory_order_acquire))
+            return nullptr;
+        return &frame->function->chunk.icEntries[index];
+    };
+
     auto ownsTryBlock = [&]() -> bool {
         return !tryStack.empty() && tryStack.back().frameIdx + 1 >= startingFrameCount;
     };
@@ -681,15 +690,15 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         Value obj = std::move(*(--stackTop));
                         if (obj.isInstance()) {
                             const Value::InstancePtr& inst = std::get<Value::InstancePtr>(obj.m_data);
-                            ICCacheEntry& ic = frame->function->chunk.icEntries[icIdx];
+                            ICCacheEntry* ic = inlineCache(icIdx);
 
                             // 1. Fast path for instance properties (Shape IC)
-                            if (!ic.klass && ic.shape == inst->shape) {
-                                *stackTop++ = inst->propertyValues[ic.offset];
+                            if (ic && !ic->klass && ic->shape == inst->shape) {
+                                *stackTop++ = inst->propertyValues[ic->offset];
                             }
                             // 2. Fast path for method bindings (Class IC)
-                            else if (ic.klass == inst->klass.get() && ic.shape == inst->shape) {
-                                *stackTop++ = Value(std::make_shared<EZBoundMethod>(obj, ic.methodValue));
+                            else if (ic && ic->klass == inst->klass.get() && ic->shape == inst->shape) {
+                                *stackTop++ = Value(std::make_shared<EZBoundMethod>(obj, ic->methodValue));
                             }
                             // 3. Slow path
                             else {
@@ -751,18 +760,20 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                     // Cache as a shape (property) IC and return the
                                     // value untouched, function or not.
                                     size_t offset;
-                                    if (inst->shape->getOffset(propName, offset)) {
-                                        ic.klass = nullptr;
-                                        ic.methodValue = Value();
-                                        ic.shape = inst->shape;
-                                        ic.offset = offset;
+                                    if (ic && inst->shape->getOffset(propName, offset)) {
+                                        ic->klass = nullptr;
+                                        ic->methodValue = Value();
+                                        ic->shape = inst->shape;
+                                        ic->offset = offset;
                                     }
                                     *stackTop++ = val;
                                 } else if (val.isFunction() || val.isClosure() || val.isNativeFunction()) {
                                     // An instance field can shadow this method after a shape transition.
-                                    ic.shape = inst->shape;
-                                    ic.klass = inst->klass.get();
-                                    ic.methodValue = val;
+                                    if (ic) {
+                                        ic->shape = inst->shape;
+                                        ic->klass = inst->klass.get();
+                                        ic->methodValue = val;
+                                    }
                                     *stackTop++ = Value(std::make_shared<EZBoundMethod>(obj, val));
                                 } else {
                                     *stackTop++ = val;
@@ -894,16 +905,16 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                     DISPATCH();
                                 }
                             }
-                            ICCacheEntry& ic = frame->function->chunk.icEntries[icIdx];
-                            if (ic.shape && ic.shape == inst->shape) {
-                                inst->propertyValues[ic.offset] = value;
+                            ICCacheEntry* ic = inlineCache(icIdx);
+                            if (ic && ic->shape == inst->shape) {
+                                inst->propertyValues[ic->offset] = value;
                             } else {
                                 CHECK_VISIBILITY(inst->klass, propName);
                                 inst->setProperty(propName, value);
                                 size_t offset;
-                                if (inst->shape->getOffset(propName, offset)) {
-                                    ic.shape = inst->shape;
-                                    ic.offset = offset;
+                                if (ic && inst->shape->getOffset(propName, offset)) {
+                                    ic->shape = inst->shape;
+                                    ic->offset = offset;
                                 }
                             }
                         }
@@ -973,27 +984,22 @@ void BytecodeVM::run(size_t targetFrameCount) {
                             }
 
                             if (!klass->behaviors.any()) {
-                                ICCacheEntry& ic = frame->function->chunk.icEntries[icIdx];
+                                ICCacheEntry* ic = inlineCache(icIdx);
                                 // Hit: shape AND class match. The visibility check
                                 // depends only on (class, name, this site's function),
                                 // so it was already proven when the entry was filled.
                                 // (Shapes are rooted globally, so shape alone does not
                                 // identify the class.)
-                                if (ic.shape && ic.shape == inst->shape && ic.klass == klass.get()) {
-                                    if (__builtin_expect(CycleCollector::multiThreaded.load(std::memory_order_relaxed), 0)) {
-                                        std::unique_lock<std::shared_mutex> lk(inst->prop_mutex);
-                                        inst->propertyValues[ic.offset] = value;
-                                    } else {
-                                        inst->propertyValues[ic.offset] = value;
-                                    }
+                                if (ic && ic->shape == inst->shape && ic->klass == klass.get()) {
+                                    inst->propertyValues[ic->offset] = value;
                                 } else {
                                     CHECK_VISIBILITY(klass, propName);
                                     inst->setProperty(propName, value);
                                     size_t offset;
-                                    if (inst->shape->getOffset(propName, offset)) {
-                                        ic.shape = inst->shape;
-                                        ic.klass = klass.get();
-                                        ic.offset = offset;
+                                    if (ic && inst->shape->getOffset(propName, offset)) {
+                                        ic->shape = inst->shape;
+                                        ic->klass = klass.get();
+                                        ic->offset = offset;
                                     }
                                 }
                                 *stackTop++ = std::move(value);
@@ -3519,12 +3525,12 @@ void BytecodeVM::run(size_t targetFrameCount) {
                         
                         if (__builtin_expect(receiver.isInstance(), 1)) {
                             auto inst = receiver.asInstance();
-                            ICCacheEntry& ic = frame->function->chunk.icEntries[icIdx];
+                            ICCacheEntry* ic = inlineCache(icIdx);
                             
                             Value methodVal;
                             bool isGenuineMethod = false;
-                            if (__builtin_expect(ic.klass == inst->klass.get() && ic.shape == inst->shape, 1)) {
-                                methodVal = ic.methodValue;
+                            if (__builtin_expect(ic && ic->klass == inst->klass.get() && ic->shape == inst->shape, 1)) {
+                                methodVal = ic->methodValue;
                                 isGenuineMethod = true;
                             } else {
                                 const std::string& propName = std::get<std::string>(frame->function->chunk.getConstant(nameIdx).value);
@@ -3532,9 +3538,11 @@ void BytecodeVM::run(size_t targetFrameCount) {
                                 bool isField = inst->hasProperty(propName);
                                 Value val = inst->getProperty(propName);
                                 if (!isField && (val.isFunction() || val.isClosure() || val.isNativeFunction())) {
-                                    ic.shape = inst->shape;
-                                    ic.klass = inst->klass.get();
-                                    ic.methodValue = val;
+                                    if (ic) {
+                                        ic->shape = inst->shape;
+                                        ic->klass = inst->klass.get();
+                                        ic->methodValue = val;
+                                    }
                                     methodVal = val;
                                     isGenuineMethod = true;
                                 } else if (!val.isNil()) {

@@ -249,6 +249,7 @@ if(BUILD_TESTING)
                 "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/roundtrip/${name}"
                 -P "${CMAKE_SOURCE_DIR}/Test/bytecode_roundtrip.cmake")
     endfunction()
+    add_bytecode_roundtrip(test_worker_inline_caches.ez)
     add_bytecode_roundtrip(test_default_initializer_exception_edges.ez)
     add_bytecode_roundtrip(test_default_parameter_order_edges.ez)
     add_bytecode_roundtrip(test_tco_tail_arguments.ez)

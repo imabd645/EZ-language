@@ -31,6 +31,18 @@ task fib(n) {
     give fib(n - 1) + fib(n - 2)
 }
 
+task makeAdder(offset) {
+    task addOffset(n) { give n + offset }
+    give addOffset
+}
+
+task capturedCalls() {
+    addTwo = makeAdder(2)
+    total = 0
+    repeat i = 1 to 300000 { total += addTwo(i) }
+    give total
+}
+
 model Counter {
     init() { self.value = 0 }
     task add(n) { self.value = self.value + n }
@@ -46,4 +58,5 @@ name = argv[0]
 when name == "cycles" { out cycles() }
 when name == "transient" { out transientStrings() }
 when name == "recursion" { out fib(28) }
+when name == "captured" { out capturedCalls() }
 when name == "methods" { out methods() }

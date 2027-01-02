@@ -3859,13 +3859,11 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
         return result;
     }
     
-    if (callee.isClosure() || callee.isFunction()) {
+    const auto* closure = std::get_if<Value::ClosureValPtr>(&callee.m_data);
+    if (closure || callee.isFunction()) {
         BytecodeFunctionPtr bcFunc;
-        std::shared_ptr<EZClosure> closure;
-
-        if (callee.isClosure()) {
-            closure = callee.asClosure();
-            bcFunc = closure->function;
+        if (closure) {
+            bcFunc = (*closure)->function;
         } else {
             auto ezFunc = callee.asFunction();
             if (ezFunc) {
@@ -3956,9 +3954,6 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
             }
         }
         
-        ClosureState cs;
-        if (closure) cs.upvalues = closure->upvalues;
-        
         if (bcFunc->isAsync && !bypassAsyncCheck) {
             auto ezFut = std::make_shared<EZFuture>();
             ezFut->deferCancellationUntilTaskExit();
@@ -4018,9 +4013,11 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
             return false; // Result is already pushed (Future)
         }
 
-        // SYNC before pushing frame so the frame starts at the correct stack boundary
-        this->stackTop = stackTop;
-        pushCallFrame(bcFunc, argCount, cs);
+        // Each synchronous frame needs its own list of shared capture cells.
+        // Async calls above keep the callee and build their frame in the task VM.
+        ClosureState cs;
+        if (closure) cs.upvalues = (*closure)->upvalues;
+        pushCallFrame(std::move(bcFunc), argCount, std::move(cs));
         return true;
     }
 

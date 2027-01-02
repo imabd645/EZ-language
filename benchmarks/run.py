@@ -24,6 +24,7 @@ RUNTIME_CHECKS = {
     "cycles": 100000,
     "transient": "temporary-value-150000",
     "recursion": 317811,
+    "captured": 45000750000,
     "methods": 125000250000,
 }
 STRING_CHECKS = {

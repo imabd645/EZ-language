@@ -1,0 +1,31 @@
+# Multiple active call frames use the same captured variable.
+task makeWalk(seed) {
+    total = seed
+    task walk(depth) {
+        total += 1
+        when depth == 0 { give total }
+        childResult = walk(depth - 1)
+        total += 1
+        give childResult + total
+    }
+    give walk
+}
+
+first = makeWalk(0)
+second = makeWalk(10)
+assert(first(2) == 12, "recursive captures survive child returns")
+assert(second(2) == 42, "separate closure environments")
+assert(first(0) == 6, "captured state survives the outermost return")
+
+model Holder {
+    init(start) { self.start = start }
+    task reader() {
+        task readValue() { give self.start }
+        give readValue
+    }
+}
+holder = Holder(7)
+readBack = holder.reader()
+holder.start = 12
+assert(readBack() == 12, "method closure keeps the receiver alive")
+out "PASS call frame captures"

@@ -1,0 +1,23 @@
+# The sum is independent of the order in which workers run.
+task takeFront(sharedList) {
+    subtotal = 0
+    repeat i = 1 to 1000 { subtotal += remove(sharedList, 0) }
+    give subtotal
+}
+
+data = range(1, 4001)
+a = spawn(takeFront, data)
+b = spawn(takeFront, data)
+c = spawn(takeFront, data)
+d = spawn(takeFront, data)
+sums = awaitAll([a, b, c, d])
+assert(len(data) == 0, "all items consumed")
+assert(sums[0] + sums[1] + sums[2] + sums[3] == 8002000, "remove must return the element it erased")
+
+itemsList = [1, nil, 3]
+assert(remove(itemsList, 1) == nil and itemsList[1] == 3, "nil is a valid element")
+assert(remove(itemsList, 0.9) == 1, "fractional index truncates")
+caught = false
+try { remove(itemsList, -1) } catch e { caught = true }
+assert(caught and len(itemsList) == 1, "invalid index leaves the array unchanged")
+out "PASS concurrent remove"

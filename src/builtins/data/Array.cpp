@@ -49,10 +49,21 @@ void registerArrayBuiltins(RuntimeContext& interp) {
                 if (!args[0].isArray()) { interp.runtimeError("remove() expects array as first argument", 0, ""); return Value(); }
                 if (!args[1].isNumber()) { interp.runtimeError("remove() expects number index as second argument", 0, ""); return Value(); }
                 auto& arr = *args[0].asArrayPtr();
-                int index = static_cast<int>(args[1].asNumber());
-                if (index < 0 || index >= static_cast<int>(arr.size())) { interp.runtimeError("remove() index out of bounds", 0, ""); return Value(); }
-                Value removed = arr[index];
-                arr.erase(index);
+                const auto index = args[1].asInteger();
+                Value removed;
+                bool found = false;
+                // Reject invalid offsets before materializing a lazy range.
+                // A worker can shrink the array before we acquire the write lock.
+                if (index >= 0 && static_cast<uint64_t>(index) < arr.size()) {
+                    arr.modifyElements([&](auto& elements) {
+                        const auto offset = static_cast<size_t>(index);
+                        if (offset >= elements.size()) return;
+                        removed = std::move(elements[offset]);
+                        elements.erase(elements.begin() + offset);
+                        found = true;
+                    });
+                }
+                if (!found) interp.runtimeError("remove() index out of bounds", 0, "");
                 return removed;
             }));
 

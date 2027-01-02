@@ -3772,12 +3772,16 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
             return false;
         }
 
-        // Collect args from stack (they sit above the callee)
+        // A builtin such as map can re-enter this VM. Take the spare buffer
+        // out of the VM for the duration of the call so nested calls cannot
+        // overwrite our arguments or invalidate references to them.
         size_t oldTopOffset = static_cast<size_t>(stackTop - stack.data());
-        std::vector<Value> args(stackTop - argCount, stackTop);
+        std::vector<Value> args;
+        args.swap(spareBuiltinArgs);
 
         try {
-            Value result = callee.asNativeFunction()->function(*this, args);
+            args.assign(stackTop - argCount, stackTop);
+            Value result = native->function(*this, args);
             // If the native function set an EZ exception but returned normally 
             // (e.g. via interp.runtimeError() -> return Value()), we MUST abort the dispatch!
             if (isExceptionPending || !pendingException.isNil()) {
@@ -3789,6 +3793,11 @@ bool BytecodeVM::dispatchCall(const Value& callee, uint8_t argCount, bool bypass
             Value* oldTopPtr = stack.data() + oldTopOffset;
             clearStackSlots(stackTop, oldTopPtr);
             push(result);
+
+            // Keep at most one buffer. A callback may have returned a larger
+            // one already. On errors the local vector releases its arguments.
+            args.clear();
+            if (args.capacity() > spareBuiltinArgs.capacity()) args.swap(spareBuiltinArgs);
         } catch (const RuntimeError& e) {
             // A native that reports failure through interp.runtimeError() no
             // longer reaches here at all: the dispatch is live, so runtimeError()

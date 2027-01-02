@@ -193,6 +193,8 @@ private:
 
     std::vector<CallFrame>    frames;
     std::vector<ClosureState> frameUpvalues;
+    // Empty between calls. Only capacity is cached, never live arguments.
+    std::vector<Value>        spareBuiltinArgs;
 
     std::shared_ptr<Environment> globalEnv;
 

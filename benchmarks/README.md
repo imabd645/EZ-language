@@ -92,6 +92,31 @@ with a comma delimiter and a length check on every result. The strings
 contain 5 and 20 ASCII characters respectively. Both builds must read the
 same bytecode format. Omit `--compare-ez` to run a single build.
 
+### Results for string handling and builtin calls
+
+The table compares `9630407` with `3069e97` on Windows 11 x64 using CMake
+Release builds. The measurements include `ab556c3` (joining values) and
+`3069e97` (reusing argument storage). Each cell is the median elapsed time
+in milliseconds across nine interleaved runs after one warmup. Use the
+command above with `--runs 9` to repeat the comparison.
+
+| Workload | Source before | Source after | EZC before | EZC after |
+| --- | ---: | ---: | ---: | ---: |
+| Convert integers | 95.00 | 79.79 | 98.54 | 76.18 |
+| Append integers | 129.92 | 124.27 | 138.82 | 121.62 |
+| Append decimal strings | 177.48 | 164.30 | 192.81 | 162.66 |
+| Join short strings | 205.40 | 127.74 | 212.02 | 143.29 |
+| Join long strings | 287.58 | 171.05 | 299.47 | 190.15 |
+
+The separate memory samples differed by less than 0.2 MiB for every control.
+Reusing an argument buffer reduces repeated allocations, but the samples
+show no clear reduction in peak process memory.
+
+In the original `strings` workload, which converts, appends and joins 100,000
+integers, median time fell from 111.1 to 89.1 ms for source and from 108.6 to
+91.4 ms for EZC. The broader `arrays` workload includes a second loop that
+sums all the elements. Its time fell 6.4% for source and rose 0.6% for EZC.
+
 ## Reading the results
 
 Each round shuffles runtime and workload pairs with a reproducible seed.

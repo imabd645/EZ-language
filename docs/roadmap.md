@@ -34,11 +34,20 @@ Before making further changes, profile dispatch, value copies and lock
 contention separately. Keep the concurrent resize test and compare source
 and saved bytecode on every change.
 
-### 3. Follow the next measured cost
+### 3. String handling and builtin calls (first changes complete)
 
-- **Strings and arrays.** Separate decimal conversion, append and join costs.
-  Measure allocations and peak memory. Check Unicode, empty inputs, aliases
-  and garbage collection before changing storage.
+The [string and array controls](../benchmarks/README.md#string-and-array-controls)
+separate decimal conversion, array growth and joining existing strings.
+`join()` reads each item under one lock and appends stored strings directly.
+It releases the lock before formatting nested containers. Each VM now reuses
+one empty argument buffer between builtin calls. Nested callbacks have their
+own live arguments, and the buffer retains no values between calls.
+
+### 4. Follow the next measured cost
+
+- **Memory.** Measure allocation counts and lifetimes for growing arrays
+  and large joined strings. Check whether retained capacity or string
+  interning contributes to peak memory before changing storage.
 - **Calls and methods.** Measure frame setup and lookup in recursion and
   method calls. Check closures, default arguments, overrides and exceptions.
   Keep mutable caches local to each VM.

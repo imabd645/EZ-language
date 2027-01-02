@@ -78,12 +78,26 @@ task methods() {
     give counter.value
 }
 
+task drainArrays() {
+    # Retain the empty arrays so their unused capacity contributes to the peak.
+    drained = []
+    total = 0
+    repeat batch = 1 to 24 {
+        itemsList = []
+        repeat i = 1 to 25000 { push(itemsList, i) }
+        repeat i = 1 to 25000 { total += pop(itemsList) }
+        push(drained, itemsList)
+    }
+    give total + len(drained)
+}
+
 name = argv[0]
 when name == "cycles" { out cycles() }
 when name == "transient" { out transientStrings() }
 when name == "recursion" { out fib(28) }
 when name == "captured" { out capturedCalls() }
 when name == "methods" { out methods() }
+when name == "drain" { out drainArrays() }
 when name == "direct" { out dispatchCalls(name) }
 when name == "bound" { out dispatchCalls(name) }
 when name == "plain" { out dispatchCalls(name) }

@@ -36,10 +36,11 @@ void registerArrayBuiltins(RuntimeContext& interp) {
     interp.defineGlobal("pop", Value::makeNativeFunction("pop", 1,
             [](RuntimeContext& interp, const std::vector<Value>& args) -> Value {
                 if (!args[0].isArray()) { interp.runtimeError("pop() expects array", 0, ""); return Value(); }
-                auto& arr = *args[0].asArrayPtr();
-                if (arr.empty()) { interp.runtimeError("pop() on empty array", 0, ""); return Value(); }
-                Value last = arr.back();
-                arr.pop_back();
+                Value last;
+                if (!args[0].asArrayPtr()->tryPop(last)) {
+                    interp.runtimeError("pop() on empty array", 0, "");
+                    return Value();
+                }
                 return last;
             }));
 

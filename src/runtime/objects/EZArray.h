@@ -111,14 +111,25 @@ public:
         materializeLocked();
         elements.push_back(v); 
     }
-    void pop_back() { 
+    // Return the exact element removed under the writer lock. A nil element
+    // is a successful pop, so signal exhaustion separately.
+    bool tryPop(Value& result) {
         std::unique_lock<std::shared_mutex> lk(array_mutex);
         if (rangeBacked) {
-            if (rangeCount > 0) --rangeCount;
-            return;
+            if (rangeCount == 0) return false;
+            result = Value(ezarith::wrapRangeValue(rangeStart, rangeStep, --rangeCount));
+            return true;
         }
-        materializeLocked();
-        if(!elements.empty()) elements.pop_back(); 
+        if (elements.empty()) return false;
+        result = std::move(elements.back());
+        elements.pop_back();
+        // Keep small stacks ready for reuse. Release a large backing buffer
+        // only on the final pop so no live elements need to move.
+        constexpr size_t releaseCapacity = 4096;
+        if (elements.empty() && elements.capacity() >= releaseCapacity) {
+            std::vector<Value>().swap(elements);
+        }
+        return true;
     }
     void resize(size_t newSize) { 
         std::unique_lock<std::shared_mutex> lk(array_mutex);

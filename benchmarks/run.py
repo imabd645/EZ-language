@@ -30,6 +30,7 @@ RUNTIME_CHECKS = {
     "bound": 125000250000,
     "plain": 125000250000,
     "four": 125000250000,
+    "drain": 7500300024,
 }
 STRING_CHECKS = {
     "convert": 300000,

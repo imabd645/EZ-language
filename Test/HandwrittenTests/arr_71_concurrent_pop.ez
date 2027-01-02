@@ -1,0 +1,32 @@
+# Four consumers each take exactly one quarter of a shared array.
+task consume(data) {
+    total = 0
+    repeat i = 1 to 15000 { total += pop(data) }
+    give total
+}
+
+task checkDrain(data) {
+    a = spawn(consume, data)
+    b = spawn(consume, data)
+    c = spawn(consume, data)
+    d = spawn(consume, data)
+    sums = awaitAll([a, b, c, d])
+    assert(len(data) == 0, "all 60000 items must be removed")
+    assert(sums[0] + sums[1] + sums[2] + sums[3] == 1800030000, "every value must be returned once")
+}
+
+itemsList = []
+repeat i = 1 to 60000 { push(itemsList, i) }
+alias = itemsList
+checkDrain(itemsList)
+push(alias, nil)
+assert(len(itemsList) == 1 and pop(itemsList) == nil, "reuse after draining preserves nil")
+caught = false
+try { pop(itemsList) } catch e { caught = true }
+assert(caught, "empty pop must throw")
+checkDrain(range(1, 60001))
+descending = range(10, 0, -2)
+assert(pop(descending) == 2 and pop(descending) == 4, "descending range")
+huge = range(1000000000)
+assert(pop(huge) == 999999999, "popping a lazy range must not materialize it")
+out "PASS concurrent pop"

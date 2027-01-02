@@ -3,7 +3,7 @@
 // ============================================================================
 
 export model OSError {
-    task init(message, code = 0) {
+    init(message, code = 0) {
         self.message = str(message)
         self.code = code
     }
@@ -17,7 +17,7 @@ export model OSError {
 }
 
 export model EnvError extends OSError {
-    task init(message, key = "") {
+    init(message, key = "") {
         super.init(message)
         self.key = str(key)
     }
@@ -31,7 +31,7 @@ export model EnvError extends OSError {
 }
 
 export model ProcessError extends OSError {
-    task init(message, command = "", exitCode = 1) {
+    init(message, command = "", exitCode = 1) {
         super.init(message, exitCode)
         self.command = str(command)
         self.exitCode = exitCode

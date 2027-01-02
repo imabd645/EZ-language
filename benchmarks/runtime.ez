@@ -78,6 +78,17 @@ task methods() {
     give counter.value
 }
 
+task literals() {
+    sharedList = [1]
+    text = "a repeated long string"
+    total = 0
+    repeat i = 1 to 200000 {
+        row = [i, sharedList, text, sharedList, text, sharedList, text, sharedList, text, i]
+        total += row[9]
+    }
+    give total
+}
+
 task drainArrays() {
     # Retain the empty arrays so their unused capacity contributes to the peak.
     drained = []
@@ -98,6 +109,7 @@ when name == "recursion" { out fib(28) }
 when name == "captured" { out capturedCalls() }
 when name == "methods" { out methods() }
 when name == "drain" { out drainArrays() }
+when name == "literals" { out literals() }
 when name == "direct" { out dispatchCalls(name) }
 when name == "bound" { out dispatchCalls(name) }
 when name == "plain" { out dispatchCalls(name) }

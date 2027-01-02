@@ -17,6 +17,7 @@
 // the compiler's constant folder cannot drift apart (see utils/WrapArith.h).
 #include "utils/WrapArith.h"
 #include <algorithm>
+#include <iterator>
 #include <cctype>
 #include <shared_mutex>
 
@@ -2133,11 +2134,19 @@ void BytecodeVM::run(size_t targetFrameCount) {
 
                 CASE_CODE(MAKE_ARRAY) {
                     {
-                        uint8_t count = READ_BYTE();
+                        const uint8_t count = READ_BYTE();
                         Value* oldTop = stackTop;
-                        std::vector<Value> el(count);
-                        for (int i = count - 1; i >= 0; i--) el[i] = *(--stackTop);
-                        *stackTop++ = Value::makeArray(el);
+                        Value array = Value::makeArray();
+                        if (count != 0) {
+                            // The inputs are consumed by MAKE_ARRAY. Transfer them
+                            // directly from the stack into the tracked array.
+                            stackTop -= count;
+                            array.asArray().modifyElements([&](auto& elements) {
+                                elements.assign(std::make_move_iterator(stackTop),
+                                                std::make_move_iterator(oldTop));
+                            });
+                        }
+                        *stackTop++ = std::move(array);
                         // Clear the vacated element source slots (pop-N/push-1).
                         clearStackSlots(stackTop, oldTop);
                     }

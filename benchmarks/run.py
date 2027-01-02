@@ -31,6 +31,7 @@ RUNTIME_CHECKS = {
     "plain": 125000250000,
     "four": 125000250000,
     "drain": 7500300024,
+    "literals": 20000100000,
 }
 STRING_CHECKS = {
     "convert": 300000,

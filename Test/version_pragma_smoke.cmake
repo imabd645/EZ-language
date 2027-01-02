@@ -63,6 +63,14 @@ run(0 "late" "${fx}/late_pragma_ignored.ez")
 run(0 "module-ok" "${fx}/use_ok.ez")
 run(65 "VersionError" "${fx}/use_bad.ez")
 
+# A transitive requirement must fail before the packager creates an executable.
+file(COPY "${fx}/use_bad.ez" "${fx}/mod_bad.ez" DESTINATION "${work}")
+file(WRITE "${work}/outer.ez" "use \"use_bad.ez\"\n")
+run(1 "mod_bad.ez requires EZ" bundle outer.ez rejected.exe)
+if(EXISTS "${work}/rejected.exe")
+    message(FATAL_ERROR "Incompatible module produced an executable")
+endif()
+
 # Refuse to compile a script this interpreter cannot satisfy.
 file(COPY "${fx}/ok.ez" "${fx}/too_new_required.ez" "${fx}/use_ok.ez" "${fx}/mod_ok.ez"
      DESTINATION "${work}")

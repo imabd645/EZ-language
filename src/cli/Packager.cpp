@@ -166,6 +166,11 @@ void findDependencies(const std::string& filePath, std::set<std::string>& visite
     buffer << file.rdbuf();
     std::string content = buffer.str();
     
+    // Validate transitive dependencies before scanning their syntax or writing output.
+    std::string requirement, error;
+    if (!ezver::checkSource(content, normalizedPath, requirement, error))
+        throw ezver::VersionError(error);
+
     // Determine vfsName
     std::string vfsName;
     std::string normalizedBase = baseDir;
@@ -353,7 +358,12 @@ bool bundleFile(const std::string& entryScript, const std::string& outputExe, bo
     }
 
     // Use the shared helper so dependency resolution stays in one place.
-    resolveAndBundleUseStatements(buffer.str(), entryDir, baseDir, visited, filesToPack);
+    try {
+        resolveAndBundleUseStatements(buffer.str(), entryDir, baseDir, visited, filesToPack);
+    } catch (const ezver::VersionError& error) {
+        std::cerr << "VersionError: " << error.what() << std::endl;
+        return false;
+    }
     
     // 2b. Native libraries. Every string literal in the packed sources that
     // names a shared library (foo.dll, libfoo.so.1 ...) is a candidate, which

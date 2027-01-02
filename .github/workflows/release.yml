@@ -141,10 +141,17 @@ jobs:
           name: ez-macos-installer
           path: dist
 
+      - name: Read release notes from the tagged commit
+        uses: actions/checkout@v4
+        with:
+          path: source
+          sparse-checkout: docs
+          persist-credentials: false
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: EZ v${{ needs.prepare.outputs.version }}
           tag_name: ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: source/docs/release-notes-v${{ needs.prepare.outputs.version }}.md
           files: dist/*

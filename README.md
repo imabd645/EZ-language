@@ -18,6 +18,8 @@
 [![Platform](https://img.shields.io/badge/platform-Cross--Platform-lightgrey.svg?style=flat-square)](https://github.com/imabd645/EZ-language)
 [![Language](https://img.shields.io/badge/written%20in-C%2B%2B17-orange.svg?style=flat-square)](https://github.com/imabd645/EZ-language)
 
+[EZ 5.7.0 release notes](docs/release-notes-v5.7.0.md)
+
 [Quick Start](#-quick-start) · [Syntax Guide](#-language-syntax) · [Type Checker](#-optional-static-type-checker) · [Built-ins](#-built-in-functions-c-runtime) · [OOP](#-object-oriented-programming) · [Async](#-async--concurrency) · [Native FFI](#-native-ffi) · [GUI](#-gui-framework) · [Bundling](#-bundling-standalone-executables)
 
 </div>
@@ -241,7 +243,7 @@ out "runs on EZ 5.6 or newer, but not on EZ 6.0"
 | `=5.6.0` | exactly that version |
 
 ```text
-Error: main.ez requires EZ ^6.0, but this is EZ 5.6.0.
+Error: main.ez requires EZ ^6.0, but this is EZ 5.7.0.
   Upgrade EZ (e.g. `winget install imabd645.EZ`), or lower the
   `#ez-version` requirement if the script does not need newer features.
   (Use --ignore-version to run it anyway.)

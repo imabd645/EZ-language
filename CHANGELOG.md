@@ -8,15 +8,32 @@ Until then, minor versions may include breaking changes.
 
 ## [Unreleased]
 
+## [5.7.0] - 2027-01-02
+
+Read the [release notes](docs/release-notes-v5.7.0.md) and
+[complete history since v5.6.0](docs/changes-from-v5.6.0.md).
+
 ### Added
-- Version requirement pragma: a `#ez-version ^5.6` line at the top of a script or module
-  declares the EZ releases it supports (`5.6` = minimum, `^` = same major, `~` =
-  same minor, `>=`/`<` ranges). It is checked before parsing, so code written for
-  another EZ is refused with a clear message. Also enforced for `use`d modules,
-  `ez bundle`, and `.ezc` files. `--ignore-version` skips the check.
-- `.ezc` format `EZC6`: the header records the compiler version and the combined
-  version requirement. Functions preserve default arguments and method cache flags. Older `EZC4` and
-  `EZC5` files still load. Recompile from source to recover missing metadata.
+- Bundled `args`, `color`, `csv`, `decimal`, `ini`, `math`, `semver`, `text`,
+  `toml`, `validate`, `xml` and `yaml`.
+- Added `DateTime(timestampMs)` and static checks for DateTime calls and constructors.
+- Added `#ez-version` requirements for scripts and modules. The bundler checks
+  dependencies before writing an executable.
+- Added source and bytecode comparisons, verifier checks and expanded CI coverage.
+
+### Changed
+- The compiler writes EZC6 bytecode with version requirements, default argument counts
+  and cached method flags. Recompile older EZC4 and EZC5 files to restore missing metadata.
+- Type checking now covers imported modules. Execution, compilation and disassembly
+  honor `--no-typecheck`.
+- Larger constant pools use indexed lookups. Shared VMs bypass mutable inline caches.
+
+### Fixed
+- Fixed tail calls with spread, keyword, default and variadic arguments.
+- Corrected method lookup after field replacement, temporary value leaks, property
+  and line disassembly, and timestamp precision and validation.
+- Corrected OS error constructors, a builtin name collision in `randInt`, and
+  missed test failures in the PowerShell runner.
 
 ## [5.6.0] - 2026-12-17
 
@@ -128,7 +145,8 @@ Pre-4.0 history predates this changelog and is not fully itemized here. Highligh
 
 For full commit-level detail on any version, see the [commit history](https://github.com/imabd645/EZ-language/commits/main).
 
-[Unreleased]: https://github.com/imabd645/EZ-language/compare/v5.6.0...main
+[Unreleased]: https://github.com/imabd645/EZ-language/compare/v5.7.0...main
+[5.7.0]: https://github.com/imabd645/EZ-language/compare/v5.6.0...v5.7.0
 [5.6.0]: https://github.com/imabd645/EZ-language/compare/v5.5.1...v5.6.0
 [5.5.1]: https://github.com/imabd645/EZ-language/compare/v5.5.0...v5.5.1
 [5.5.0]: https://github.com/imabd645/EZ-language/compare/v5.4.0...v5.5.0

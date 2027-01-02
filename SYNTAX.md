@@ -261,9 +261,10 @@ interpreters it is just a comment.
 
 Imported modules may carry their own `#ez-version` line; each is checked when the
 module is loaded. `ez file.ez --compile` stores the combined requirement (the
-script's plus its modules') in the `.ezc` header (format `EZC5`), and the
-interpreter checks it before reading any bytecode. `ez bundle` rejects a script
-the bundling interpreter cannot satisfy. `--ignore-version` skips the check.
+script's plus its modules') in the `.ezc` header (format `EZC6`), and the
+interpreter checks it before reading bytecode. `ez bundle` checks the
+entry script and its dependencies before writing the executable. `--ignore-version` skips version
+constraints. It cannot add support for a newer bytecode format.
 
 ## Identifiers
 
